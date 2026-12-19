@@ -62,6 +62,8 @@ src/
   shared/yard.ts         lays a profile out as a track map (pure; tested)
   shared/colour.ts       a profile colour's line and text variants per theme
   shared/strip.ts        one request's route, drawn small (popup, Activity)
+  shared/webrtc.ts       WebRTC protection: when a route needs it, and what
+                         the Settings row says about Chrome's read-back (pure)
   shared/mark.ts         the logo mark, drawn inline (paths: mark-paths.ts,
                          generated from img/logo/ by npm run icons)
   theme.css              design tokens and shared components for both pages
@@ -74,7 +76,7 @@ build.mjs                esbuild driver and static copier
 test/pac.test.mjs        PAC, parity, matcher, sanitiser, and sync tests
 test/*.test.mjs          one suite per area: badge, errors, health, history
                          (the activation timeline in state.ts), rejected (rule
-                         lists), scope, tabs, update
+                         lists), scope, tabs, update, webrtc
 ```
 
 ## Screenshots

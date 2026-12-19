@@ -34,19 +34,19 @@ script.
 
 <p align="center">
   <img src="img/store/screenshot-6-overview.png" width="720" alt="Sockitt Overview: the active auto switch drawn as a track map, each rule a numbered junction and each destination a coloured line"><br>
-  <sub>Overview: your rules drawn as a track map, in the order they are tried — every line is a profile, in its own colour, ending where that traffic exits</sub>
+  <sub>Overview: your rules drawn as a track map, in the order they are tried - every line is a profile, in its own colour, ending where that traffic exits</sub>
 </p>
 <p align="center">
   <img src="img/store/screenshot-1-popup.png" width="720" alt="Sockitt popup in the light and dark themes"><br>
-  <sub>Popup: the route this tab takes and the rule that sends it there, and every profile a click — or a number key — away</sub>
+  <sub>Popup: the route this tab takes and the rule that sends it there, and every profile a click - or a number key - away</sub>
 </p>
 <p align="center">
   <img src="img/store/screenshot-2-rules.png" width="720" alt="Sockitt options: an auto switch profile's map and its numbered rules"><br>
-  <sub>Auto switch: an ordered, first-match-wins rule table, compiled to a PAC script — each rule a numbered junction on the map above it</sub>
+  <sub>Auto switch: an ordered, first-match-wins rule table, compiled to a PAC script - each rule a numbered junction on the map above it</sub>
 </p>
 <p align="center">
   <img src="img/store/screenshot-7-monitor.png" width="720" alt="Sockitt Activity: each request with the route it took, one opened to show its track"><br>
-  <sub>Activity: every request while the page is open, the line it took and why — open one to see its track, test its proxy, or trace it</sub>
+  <sub>Activity: every request while the page is open, the line it took and why - open one to see its track, test its proxy, or trace it</sub>
 </p>
 
 ## Features
@@ -54,18 +54,18 @@ script.
 - **A map of your routing.** The Overview draws the active profile as a track
   map: requests enter on the left, each rule is a numbered junction in the
   order rules are tried, and a request that matches leaves onto its
-  destination's line — every profile drawn in its own colour, ending at its
+  destination's line - every profile drawn in its own colour, ending at its
   name with the tabs on it, a connection test and the measured exit. Paste a
   URL into **Trace a URL** and the map lights the path that one request would
   take. Below it, **Needs attention** lists what is wrong with the
   configuration (patterns that will not compile, rules buried under a
   catch-all, credentials without their permission, stale rule lists, reference
   loops) with one-click fixes, beside a timeline of this session. Everything on
-  it is derived from your own configuration — nothing watches your browsing.
+  it is derived from your own configuration - nothing watches your browsing.
 - **Proxy profiles.** SOCKS5, SOCKS4, HTTP, or HTTPS servers with a host, port,
   and per-profile bypass list, plus optional username/password authentication
   for HTTP(S) proxies. Each profile has an identity: an initials avatar in a
-  colour of your choice, drawn onto the toolbar icon while it is active — as
+  colour of your choice, drawn onto the toolbar icon while it is active - as
   long as Sockitt is pinned to the toolbar. Unpinned, the icon shows the plain
   Sockitt mark and names nothing: it then appears only in Chrome's puzzle-piece
   menu, which reads it once when the menu opens and never repaints it, so a
@@ -86,16 +86,16 @@ script.
 - **Popup switcher.** Change profile in one click, see where the current tab
   routes, retarget or delete the matching rule inline, or set a temporary
   per-site override that lasts only until the browser restarts. An optional
-  exit-IP line (off by default) shows where the current tab actually exits —
+  exit-IP line (off by default) shows where the current tab actually exits -
   flag, IP, and latency, with the country named in the tooltip.
 - **Inspector.** Trace any URL through your configuration with the same
   resolver real routing uses: the start profile's map with the path lit, then
-  every step — which rule fired, each profile it passed through, where it
+  every step - which rule fired, each profile it passed through, where it
   landed.
 - **Activity.** Where the Inspector answers for one URL you type, Activity
   answers for everything the browser actually asks for: each request as it
-  happens, the route your rules give it and how they decided — rule 2, the
-  default, an override, a bypass list — including the subresources a page pulls
+  happens, the route your rules give it and how they decided - rule 2, the
+  default, an override, a bypass list - including the subresources a page pulls
   in, which is where a rule quietly not firing hides. Open a request to see its
   track and test its proxy. It records only while its page is open and only in
   that page: nothing is written to disk, and closing or leaving the page
@@ -108,24 +108,32 @@ script.
   (needs "Allow in Incognito"). Those windows then say so for themselves: the
   toolbar icon over one is that profile's, and the popup opened there reads out
   and switches the incognito profile rather than the active one. Temporary
-  overrides stay in the scope they were set in — one chosen in an incognito
+  overrides stay in the scope they were set in - one chosen in an incognito
   window never follows you back into regular ones, or the reverse. The exit-IP
   line is the exception: in a window on its own incognito profile it reads
   *Exit check runs in regular windows*, because Chrome keeps the two scopes
   apart and the measurement could only be taken on the regular route.
+- **WebRTC protection.** Chrome's proxies carry web pages but not WebRTC, which
+  finds your public address by asking a server directly, so a page you reach
+  through a proxy can learn the address the proxy hides (the "WebRTC leak"
+  IP-check sites report). Turn it on and, while the active profile can send
+  anything through a proxy, WebRTC sends nothing outside it; Direct, System and
+  an Auto switch that only goes direct leave WebRTC alone. Calls in the browser
+  can fail or stutter while it is in force. Settings says whether it is, and
+  when another extension holding the same setting overrules it.
 - **Quick switch.** Cycle a chosen set of profiles from the toolbar button or a
   keyboard shortcut, without opening the popup.
 - **Sync and control.** Optional configuration sync across machines via your
   browser account, and a startup profile. If another extension takes over the
-  browser's proxy settings, Sockitt says so and shows you which one — Chrome
+  browser's proxy settings, Sockitt says so and shows you which one - Chrome
   gives the proxy to the most recently installed extension, so turning that one
   off is what brings Sockitt's routes back.
 - **Light and dark.** Follows the system, or keep Sockitt light or dark on one
   device. Every profile colour is adjusted per theme so its line holds 3:1
   against the page and its name 4.5:1.
 - **Honest failure states.** When a proxy is down, requests fail closed rather
-  than silently leaking direct. A red mark on the toolbar icon says so — with a
-  count (`!`, `!4`, `!9+`) once the failure repeats — and **Activity › Proxy
+  than silently leaking direct. A red mark on the toolbar icon says so - with a
+  count (`!`, `!4`, `!9+`) once the failure repeats - and **Activity › Proxy
   errors** names the error, explains it, says which proxy was carrying traffic,
   and keeps a log. The mark clears itself after 30 seconds without a new failure,
   because a proxy coming back is something the browser never announces.
@@ -133,10 +141,10 @@ script.
 ## Install
 
 **From the Chrome Web Store (easiest).**
-[Sockitt — Proxy Switcher](https://chromewebstore.google.com/detail/sockitt-%E2%80%94-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca)
-— one click, and it updates itself. Chrome only swaps a new version in while an
-extension is idle, though, and Sockitt wakes often enough — for rule lists,
-proxy errors, the popup — that a download can sit waiting. When one does, the
+[Sockitt - Proxy Switcher](https://chromewebstore.google.com/detail/sockitt-%E2%80%94-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca):
+one click, and it updates itself. Chrome only swaps a new version in while an
+extension is idle, though, and Sockitt wakes often enough - for rule lists,
+proxy errors, the popup - that a download can sit waiting. When one does, the
 options page says so and names both versions; restart the browser to finish it.
 Sockitt will not restart itself, because a connection test holds your live proxy
 settings while it runs and a reload would leave them where it found them.
@@ -145,7 +153,7 @@ settings while it runs and a reload would leave them where it found them.
 [latest release](https://github.com/ptmplop/Sockitt/releases/latest) and unzip
 it. Open `chrome://extensions`, enable **Developer mode**, click **Load
 unpacked**, and select the unzipped folder. Useful for trying a version before
-it reaches the store, or for pinning one — unpacked installs do not auto-update.
+it reaches the store, or for pinning one - unpacked installs do not auto-update.
 
 **From source.**
 
@@ -188,7 +196,7 @@ you configure; enabling IP address lookups (opt-in, below) adds lookups of
 Extra capabilities are strictly opt-in and requested only when you use them:
 
 - **Route badge** requests `tabs` and `webNavigation`. Together they ask
-  for "Read your browsing history" once — the same prompt `tabs` alone already
+  for "Read your browsing history" once - the same prompt `tabs` alone already
   showed. `webNavigation` is what tells the badge a navigation has *started*, so
   a site that never answers stops reading out the previous page's profile. The
   Overview's count of the tabs on each line needs only `tabs`. Either way, tab
@@ -201,14 +209,18 @@ Extra capabilities are strictly opt-in and requested only when you use them:
   observing requests so it can list them. It asks the first time you open the
   page, records only in that page, and writes nothing to disk. An install that
   never opens it never grants it. (It asks for `webRequestAuthProvider` too,
-  which it never uses — the two are requested as a pair so the worker's proxy
+  which it never uses - the two are requested as a pair so the worker's proxy
   auth listener keeps working; the provider grants no access on its own.)
 - **IP address lookups** - the popup's exit-IP line and connection tests -
   request access to `ipconfig.is`, the IP-echo service they query. Off by
   default; enable them with one setting, which asks for access the first time.
+- **WebRTC protection** requests `privacy` ("Change your privacy-related
+  settings") to set and read Chrome's WebRTC IP handling policy, and nothing
+  else. Turning the setting off puts Chrome's own value back; the permission is
+  kept, so turning it on again asks nothing.
 - **Sync** stores your configuration in your own browser account
   (`chrome.storage.sync`). Your browser has to be syncing for it to reach
-  anything — signed into Chrome's sync, or joined to a Brave sync chain, with
+  anything - signed into Chrome's sync, or joined to a Brave sync chain, with
   Extensions among the types it carries; where the browser has no sync, the
   configuration simply stays on that machine. Switch it on before you set a
   machine up, not after: turned on with a configuration already in sync, this
@@ -263,7 +275,7 @@ authors and maintainers for the prior art.
 
 Sockitt has no analytics and no tracking. With **IP address lookups** off (the
 default) it contacts no developer-operated server at all; turning them on adds
-lookups of `ipconfig.is` — the developer's own IP-echo service — which sees only
+lookups of `ipconfig.is` - the developer's own IP-echo service - which sees only
 your connecting IP, never your configuration or browsing. Your configuration
 stays on your device (or your own browser account if you enable Sync). See the
 full [Privacy Policy](PRIVACY.md).

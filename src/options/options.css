@@ -324,7 +324,10 @@
 .rules-sec { margin-top: 30px; }
 .rules-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
 .rules-head > .meta { flex: 1; }
-.rules { margin-top: 12px; overflow-x: auto; }
+/* Below 720px the table scrolls sideways. A focused field is scrolled into view
+   by the editor (Chrome leaves it partly outside); the padding is where that
+   scrolling stops, so the focus ring clears the edge. */
+.rules { margin-top: 12px; overflow-x: auto; scroll-padding-inline: 6px; }
 .rule-head,
 .rule { display: grid; grid-template-columns: 28px 26px 168px minmax(140px, 1fr) 212px 40px 32px; gap: 0 8px; align-items: center; min-width: 720px; }
 .rule-head { padding-bottom: 8px; border-bottom: 1px solid var(--rule-2); font-size: 12.5px; font-weight: 600; font-stretch: 92%; color: var(--ink-3); }

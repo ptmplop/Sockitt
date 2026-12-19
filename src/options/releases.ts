@@ -27,6 +27,18 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    from: '1.29.0',
+    date: '19 December 2026',
+    title: 'WebRTC stays inside the proxy',
+    notes: [
+      'WebRTC protection, in Settings › Behaviour. Chrome’s proxies carry web pages but not WebRTC, which finds your address by asking a server directly - so a page you reached through a proxy could still learn the address the proxy hides, and IP-check sites reported a WebRTC leak. With it on, while your traffic goes through a proxy, WebRTC sends nothing outside it and pages see only the proxy. Direct and System leave WebRTC alone.',
+      'It asks once for permission to change privacy-related settings. The line under the switch says what Chrome reports: In force, Standing by while nothing is proxied, or Overruled when another extension holds the same setting. Calls in the browser can fail or stutter while it is in force.',
+      'Incognito windows with a profile of their own are protected by their own route, and a backup or synced setting that arrives without the permission is listed under Needs your OK with an Allow button.',
+      'Declining a permission in Settings no longer shows Saved over the message saying why the switch stayed off.',
+      'In a narrow window, a field you reach with Tab in an Auto switch’s rules table scrolls fully into view, instead of leaving its end and its focus ring cut off at the table’s edge.',
+    ],
+  },
+  {
     from: '1.28.0',
     date: '15 October 2026',
     title: 'The sock, redrawn',

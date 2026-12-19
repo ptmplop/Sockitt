@@ -41,8 +41,9 @@ options ┘        (config)                  └─> action icon / badge / title
 | `src/shared/colour.ts` | A profile colour's line (3:1) and text (4.5:1) variants for each theme, computed in OKLCH |
 | `src/shared/strip.ts` | One request's route drawn small — the popup's answer for the tab in front of you, and an opened Activity row |
 | `src/shared/exitip.ts` | The exit-IP lookup against `ipconfig.is`, which rides the current proxy settings on purpose; used by the popup's exit line and by the background's connection test |
+| `src/shared/webrtc.ts` | WebRTC protection as pure functions: whether a route can reach a proxy, whether a scope wants protecting, and what the Settings row says about what Chrome reports |
 | `src/shared/update.ts` | A version Chrome has downloaded but not swapped in — the record, and the version comparison that lets it expire itself |
-| `src/background.ts` | The applier: proxy settings for both scopes, icon and per-window toolbar painting, the per-tab route badge, error badge, quick-switch, alarms, sync, and HTTP(S) proxy auth. Applies are serialised through one chain, so the last to start is the last to finish |
+| `src/background.ts` | The applier: proxy settings and WebRTC protection for both scopes, icon and per-window toolbar painting, the per-tab route badge, error badge, quick-switch, alarms, sync, and HTTP(S) proxy auth. Applies are serialised through one chain, so the last to start is the last to finish |
 | `src/popup/` | Switcher UI and live per-site route management |
 | `src/options/` | Profile and rule management UI, settings, and the in-app docs page |
 
@@ -90,6 +91,42 @@ wrong here routes traffic in windows the caller was not looking at. Both scopes
 are named in the key, not just incognito, so an imported profile id shaped like
 the prefix cannot make the two namespaces meet. Under each key is a list with
 one override per site; every change re-reads that list before writing it back.
+
+## WebRTC protection
+
+Chrome's proxy carries TCP only, and WebRTC finds its public address with a UDP
+STUN request sent straight out of the machine, so a page behind any of Chrome's
+proxies can learn the address the proxy hides. With `settings.webrtcProtect` on
+and the optional `privacy` grant held, the worker sets
+`chrome.privacy.network.webRTCIPHandlingPolicy` to `disable_non_proxied_udp`
+for every scope whose route can reach a proxy, and clears it for the rest.
+
+- **When.** `wantsProtection()` needs the setting, a proxy value that is not
+  `direct` or `system`, and `reachesProxy()`: a walk of the same references the
+  compiler follows (enabled rules, defaults, rule-list targets, aliases, and the
+  scope's overrides when the root is a switch). An alias of Direct, a switch
+  whose rules only go direct, and System are all left alone. It answers for the
+  route, not one request: the policy is one browser-wide value.
+- **Order.** Set before `proxy.settings.set` for that scope, cleared after it,
+  so no moment has traffic in a proxy and WebRTC going around it. A refusal is
+  recorded, never thrown: it must not stop the proxy applying.
+- **Incognito.** Chrome carries the regular value into incognito until the
+  incognito scope has one of its own. With an incognito profile set, that scope
+  gets `disable_non_proxied_udp` or, when its own route reaches no proxy while
+  the regular one does, an explicit `default`; with none, it is cleared so it
+  inherits again.
+- **Read back.** After every apply the worker reads both scopes back and
+  publishes `{on, granted, regular, incognito}` to session storage
+  (`sockitt-webrtc`); the Settings row reads only that. A newer extension or a
+  browser policy decides the value whatever Sockitt sets (`set()` resolves
+  either way), so the level of control is what tells the row "Overruled".
+  `onChange` (registered on the first turn when the grant exists) and every
+  worker start republish without writing, through the apply chain.
+- **Never revoke.** Measured in Chromium 156: removing the grant leaves the
+  value in force, and the extension can then neither read nor clear it. Chrome's
+  extension page offers no way to revoke an optional API permission, so the only
+  way into that state is `permissions.remove`, which Sockitt never calls for
+  `privacy`. Turning the setting off clears the value and keeps the grant.
 
 ## The PAC compiler
 

@@ -484,6 +484,7 @@ function sanitizeSettings(raw: unknown, ids: Set<string>): Settings {
       incognito === '' || incognito === DIRECT || incognito === SYSTEM || ids.has(incognito)
         ? incognito
         : '',
+    webrtcProtect: bool(o.webrtcProtect, d.webrtcProtect),
   };
 }
 

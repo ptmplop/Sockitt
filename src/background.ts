@@ -54,6 +54,14 @@ import {
   schemeSupportsAuth,
 } from './shared/types';
 import { clearPendingUpdate, savePendingUpdate } from './shared/update';
+import {
+  PROTECT_POLICY,
+  WEBRTC_KEY,
+  WEBRTC_PERMS,
+  ScopeReading,
+  WebrtcState,
+  wantsProtection,
+} from './shared/webrtc';
 
 const DANGER = '#f5576c';
 const ALARM_PREFIX = 'rl:';
@@ -230,8 +238,18 @@ async function applyActiveInner(signal = true): Promise<void> {
   const tempRules = await loadTempRules(config.activeId, 'regular');
   const { value, label, profile } = settingsValueFor(config, tempRules);
 
+  // WebRTC protection goes on BEFORE the proxy it covers and comes off AFTER
+  // it, so there is no moment with traffic in a proxy and WebRTC going around
+  // it. Its failures are reported, never thrown: a WebRTC setting Chrome
+  // refused is no reason to leave the proxy itself unapplied.
+  const rtc = await webrtcSetting();
+  const rtcErrors: RtcErrors = {};
+  const wantRegular = wantsProtection(config, config.activeId, value.mode, tempRules);
+  if (rtc && wantRegular) await rtcWrite(rtc, 'regular', PROTECT_POLICY, rtcErrors);
   await chrome.proxy.settings.set({ value, scope: 'regular' });
-  await applyIncognito(config);
+  const wantIncognito = await applyIncognito(config, rtc, wantRegular, rtcErrors);
+  if (rtc && !wantRegular) await rtcWrite(rtc, 'regular', null, rtcErrors);
+  await publishWebrtc(config, rtc, wantRegular, wantIncognito, rtcErrors);
   const pinned = await actionIsPinned();
 
   // Independent action/session updates — no ordering dependency between them.
@@ -677,24 +695,170 @@ function reregisterAuthListener(): void {
  * The overrides compiled in are the incognito scope's own (see shared/scope):
  * one set of temporary rules driving both scopes would carry a route chosen in
  * an incognito window over into regular ones.
+ *
+ * WebRTC protection follows the same scope, in the same order as the regular
+ * one (on before the proxy, off after). Returns whether incognito wants it, or
+ * null when incognito simply follows the regular scope - Chrome then carries
+ * the regular value into incognito by itself.
  */
-async function applyIncognito(config: Config): Promise<void> {
+async function applyIncognito(
+  config: Config,
+  rtc: RtcSetting | null,
+  wantRegular: boolean,
+  rtcErrors: RtcErrors
+): Promise<boolean | null> {
+  let want: boolean | null = null;
   try {
     const allowed = await chrome.extension.isAllowedIncognitoAccess();
-    if (!allowed) return;
+    if (!allowed) return null;
     const id = incognitoActiveId(config, allowed);
     if (!id) {
       await chrome.proxy.settings.clear({ scope: 'incognito_persistent' });
+      if (rtc) await rtcWrite(rtc, 'incognito_persistent', null, rtcErrors);
     } else {
       const tempRules = await loadTempRules(id, 'incognito');
       const { value } = settingsValueFor({ ...config, activeId: id }, tempRules);
+      want = wantsProtection(config, id, value.mode, tempRules);
+      if (rtc && want) await rtcWrite(rtc, 'incognito_persistent', PROTECT_POLICY, rtcErrors);
       await chrome.proxy.settings.set({ value, scope: 'incognito_persistent' });
+      if (rtc && !want) {
+        // Cleared, the incognito scope would inherit the regular one - which
+        // may be protecting a proxy these windows do not use. An explicit
+        // "default" keeps WebRTC working normally where nothing is proxied.
+        await rtcWrite(rtc, 'incognito_persistent', wantRegular ? 'default' : null, rtcErrors);
+      }
     }
   } catch {
     // Incognito access revoked mid-flight or scope unsupported — regular
     // settings keep spanning incognito, which is the pre-feature behavior.
   }
+  return want;
 }
+
+/* ---------------- WebRTC protection ---------------- */
+
+type RtcSetting = chrome.types.ChromeSetting<string>;
+type RtcScope = 'regular' | 'incognito_persistent';
+type RtcErrors = Partial<Record<RtcScope, string>>;
+
+/**
+ * Chrome's WebRTC setting, or null without the "privacy" grant. Asked of
+ * permissions.contains rather than read off chrome.privacy: a page that held
+ * the grant keeps a chrome.privacy object after it is gone (measured), and
+ * every call on it then throws.
+ */
+async function webrtcSetting(): Promise<RtcSetting | null> {
+  if (!(await chrome.permissions.contains(WEBRTC_PERMS).catch(() => false))) return null;
+  return (chrome.privacy?.network?.webRTCIPHandlingPolicy as RtcSetting | undefined) ?? null;
+}
+
+/** Set (or, with null, clear) one scope, noting a refusal instead of throwing. */
+async function rtcWrite(rtc: RtcSetting, scope: RtcScope, value: string | null, errors: RtcErrors): Promise<void> {
+  try {
+    if (value === null) await rtc.clear({ scope });
+    else await rtc.set({ value, scope });
+  } catch (e) {
+    errors[scope] = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function readScope(rtc: RtcSetting, incognito: boolean): Promise<Pick<ScopeReading, 'value' | 'level' | 'error'>> {
+  try {
+    const got = await rtc.get(incognito ? { incognito: true } : {});
+    return { value: String(got.value), level: got.levelOfControl };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Publish what each scope wants and what Chrome reports for it now - the
+ * Settings row's only source. Read back rather than assumed: another extension
+ * installed after Sockitt, or a browser policy, decides the value whatever
+ * Sockitt sets, and set() says nothing about it (measured: it resolves).
+ */
+async function publishWebrtc(
+  config: Config,
+  rtc: RtcSetting | null,
+  wantRegular: boolean,
+  wantIncognito: boolean | null,
+  errors: RtcErrors = {}
+): Promise<void> {
+  const regular: ScopeReading = { want: wantRegular };
+  const incognito: ScopeReading | null = wantIncognito === null ? null : { want: wantIncognito };
+  if (rtc) {
+    Object.assign(regular, await readScope(rtc, false));
+    if (incognito) Object.assign(incognito, await readScope(rtc, true));
+  }
+  if (errors.regular) regular.error = errors.regular;
+  if (incognito && errors.incognito_persistent) incognito.error = errors.incognito_persistent;
+  const state: WebrtcState = {
+    on: config.settings.webrtcProtect,
+    granted: rtc !== null,
+    regular,
+    incognito,
+    at: Date.now(),
+  };
+  await chrome.storage.session.set({ [WEBRTC_KEY]: state }).catch(() => undefined);
+}
+
+/**
+ * The mode a scope's route is applied in, without compiling a PAC to find out:
+ * only "direct", "system" or neither matters to wantsProtection. Mirrors the
+ * branches of settingsValueFor.
+ */
+function appliedModeFor(config: Config, activeId: string): string {
+  if (activeId === DIRECT) return 'direct';
+  const profile = activeId === SYSTEM ? undefined : profileById(config, activeId);
+  if (!profile) return 'system';
+  return staticTerminal(config, profile) === 'direct' ? 'direct' : 'proxied';
+}
+
+/**
+ * Re-read and republish without writing anything: for a change Sockitt did not
+ * make (another extension took or let go of the setting, the grant moved), and
+ * for a worker that starts with nothing published - disabling and re-enabling
+ * Sockitt clears session storage and runs no apply, while Chrome puts the
+ * stored WebRTC value back by itself (measured).
+ */
+async function refreshWebrtc(): Promise<void> {
+  const config = await loadConfig();
+  const rtc = await webrtcSetting();
+  const temps = await loadTempRules(config.activeId, 'regular');
+  const wantRegular = wantsProtection(config, config.activeId, appliedModeFor(config, config.activeId), temps);
+  let wantIncognito: boolean | null = null;
+  const id = incognitoActiveId(config, await chrome.extension.isAllowedIncognitoAccess().catch(() => false));
+  if (id) {
+    const incTemps = await loadTempRules(id, 'incognito');
+    wantIncognito = wantsProtection(config, id, appliedModeFor(config, id), incTemps);
+  }
+  await publishWebrtc(config, rtc, wantRegular, wantIncognito);
+}
+
+/**
+ * refreshWebrtc, queued behind any apply in flight. A reading taken while an
+ * apply is between its two writes, then published after that apply's own
+ * publish, would leave the Settings row describing a moment that is over.
+ */
+function queueWebrtcRefresh(): Promise<void> {
+  applyChain = applyChain.then(refreshWebrtc).catch(() => undefined);
+  return applyChain;
+}
+
+let rtcListenerRegistered = false;
+/**
+ * Follow the WebRTC setting when something else moves it. Registered on the
+ * first synchronous turn when the grant is already there, so the change wakes a
+ * stopped worker; otherwise from permissions.onAdded, the moment the API exists.
+ */
+function registerWebrtcListener(): void {
+  if (rtcListenerRegistered) return;
+  const setting = chrome.privacy?.network?.webRTCIPHandlingPolicy;
+  if (!setting) return;
+  rtcListenerRegistered = true;
+  setting.onChange.addListener(() => void queueWebrtcRefresh());
+}
+registerWebrtcListener();
 
 /* ---------------- on-demand proxy test (options page "Test connection") ---------------- */
 
@@ -1470,7 +1634,12 @@ void chrome.proxy.settings
 // only the incognito scope, gated on isAllowedIncognitoAccess.
 void loadConfig()
   .then(async (config) => {
-    await applyIncognito(config);
+    const rtc = await webrtcSetting();
+    const temps = await loadTempRules(config.activeId, 'regular');
+    const wantRegular = wantsProtection(config, config.activeId, appliedModeFor(config, config.activeId), temps);
+    await applyIncognito(config, rtc, wantRegular, {});
+    // Republished on every start, after the incognito scope is settled: see refreshWebrtc.
+    void queueWebrtcRefresh();
     // The toolbars too: a window may have opened, or the extension been pinned
     // or unpinned, while this worker was not running.
     await paintScopedTabs(config, await actionIsPinned());
@@ -1601,6 +1770,13 @@ chrome.permissions.onAdded.addListener((added) => {
   // listener makes — but a worker awake enough to receive this grant is awake
   // for the navigations that immediately follow it.
   if (added.permissions?.includes('webNavigation')) registerNavListener();
+  // WebRTC protection may have been switched on long before the grant arrived
+  // (a synced or imported config carries the setting, never the grant), so the
+  // grant itself has to apply it.
+  if (added.permissions?.includes('privacy')) {
+    registerWebrtcListener();
+    void queueApply();
+  }
 });
 
 /**
@@ -1613,6 +1789,10 @@ chrome.permissions.onAdded.addListener((added) => {
  * permission for ids, so it still works after the grant is gone.
  */
 chrome.permissions.onRemoved.addListener((removed) => {
+  // Nothing Sockitt can undo here: once the grant is gone the value it set
+  // stays in force and can no longer be read or cleared (see shared/webrtc).
+  // Republishing at least stops the Settings row claiming it is managed.
+  if (removed.permissions?.includes('privacy')) void queueWebrtcRefresh();
   if (!removed.permissions?.includes('tabs')) return;
   paintedBadge = false;
   void (async () => {

@@ -214,6 +214,12 @@ export interface Settings {
   exitIpCheck: boolean;
   /** Profile for incognito windows; '' follows the regular profile. */
   incognitoProfileId: string;
+  /**
+   * While traffic goes through a proxy, keep WebRTC from handing pages the
+   * address the proxy hides (chrome.privacy, behind the optional "privacy"
+   * grant). See shared/webrtc.ts.
+   */
+  webrtcProtect: boolean;
 }
 
 /**
@@ -223,8 +229,9 @@ export interface Settings {
  * v3 scheme/username/password) and push the gutted config back to every
  * device. Bump on any field change an old sanitizer would destroy.
  * v4: settings gained exitIpCheck and incognitoProfileId.
+ * v5: settings gained webrtcProtect.
  */
-export const CONFIG_VERSION = 4;
+export const CONFIG_VERSION = 5;
 
 export interface Config {
   version: number;
@@ -273,6 +280,7 @@ export function defaultSettings(): Settings {
     badgeResult: false,
     exitIpCheck: false, // privacy default: no ipconfig.is contact until the user opts in
     incognitoProfileId: '',
+    webrtcProtect: false, // needs a grant only a click can ask for
   };
 }
 

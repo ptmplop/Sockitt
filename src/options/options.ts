@@ -21,6 +21,7 @@ import { Explanation, ListFetchFailure, RouteName, explainListFailure } from '..
 import { docsPanel } from './docs';
 import { brandMark } from '../shared/mark';
 import { EXIT_IP_PERMS, flagSrc } from '../shared/exitip';
+import { WEBRTC_KEY, WEBRTC_PERMS, WebrtcState, asWebrtcState, webrtcVerdict } from '../shared/webrtc';
 import { TraceEdge, hostLooksReal, pacRequestUrl, patternError, resolveRoute } from '../shared/match';
 import { RULE_LIST_MAX_BYTES, looksLikeSwitchyOmega, parseRuleList } from '../shared/rulelist';
 import { networkPanel } from './network';
@@ -972,6 +973,10 @@ let actionPinned: boolean | null = null;
  * and not taking effect, and nothing on this page would otherwise say so.
  */
 let pendingUpdate: PendingUpdate | null = null;
+/** The "privacy" grant WebRTC protection needs. */
+let webrtcGranted: boolean | null = null;
+/** What the worker last applied and read back for WebRTC - see shared/webrtc. */
+let webrtcState: WebrtcState | null = null;
 
 /**
  * Kept apart from refreshPermState: this answer moves on a storage write rather
@@ -986,12 +991,13 @@ async function refreshUpdateState(): Promise<void> {
 }
 
 async function refreshPermState(): Promise<void> {
-  const [auth, tabs, nav, incognito, userSettings] = await Promise.all([
+  const [auth, tabs, nav, incognito, userSettings, rtc] = await Promise.all([
     chrome.permissions.contains(AUTH_PERMS).catch(() => false),
     chrome.permissions.contains(TABS_PERMS).catch(() => false),
     chrome.permissions.contains(NAV_PERMS).catch(() => false),
     chrome.extension.isAllowedIncognitoAccess().catch(() => false),
     chrome.action.getUserSettings().catch(() => ({ isOnToolbar: true })),
+    chrome.permissions.contains(WEBRTC_PERMS).catch(() => false),
   ]);
   const pinned = userSettings.isOnToolbar !== false;
   // Neither of these is a permission, so neither fires permissions.onAdded — the
@@ -1004,12 +1010,14 @@ async function refreshPermState(): Promise<void> {
   // dashboard on that would starve it of the very first answer. setAuthGranted
   // does its own no-op check.
   setAuthGranted(auth);
-  if (auth === authPermGranted && tabs === tabsPermGranted && nav === navPermGranted && !asideMoved)
+  if (auth === authPermGranted && tabs === tabsPermGranted && nav === navPermGranted && rtc === webrtcGranted && !asideMoved)
     return;
   authPermGranted = auth;
   tabsPermGranted = tabs;
   navPermGranted = nav;
+  webrtcGranted = rtc;
   updatePermBanners();
+  paintWebrtcNote();
 }
 
 async function requestAuthPermission(): Promise<boolean> {
@@ -1088,6 +1096,72 @@ function openExtensionDetails(): void {
     .catch(() => undefined);
 }
 
+/**
+ * The "privacy" grant behind WebRTC protection. Like the badge's, asked for
+ * both from the toggle and from Needs your OK, for a setting that arrived on
+ * without it. Never removed again once granted, not even when the setting goes
+ * off: a revoked grant leaves Chrome holding the value Sockitt last set, with
+ * no way left to clear it (measured - see shared/webrtc).
+ */
+async function requestWebrtcPermission(): Promise<boolean> {
+  if (await chrome.permissions.contains(WEBRTC_PERMS).catch(() => false)) {
+    webrtcGranted = true;
+  } else {
+    const granted = await chrome.permissions.request(WEBRTC_PERMS).catch(() => false);
+    if (!granted) toast('Permission needed for WebRTC protection');
+    webrtcGranted = granted;
+  }
+  updatePermBanners();
+  paintWebrtcNote();
+  return webrtcGranted;
+}
+
+/** WebRTC protection is on, but Chrome has not let Sockitt change the setting. */
+function webrtcPermMissing(): boolean {
+  return webrtcGranted === false && config.settings.webrtcProtect;
+}
+
+/** The status line under the WebRTC toggle; replaced by each Settings render. */
+let webrtcNote: HTMLElement | null = null;
+
+/**
+ * Repaint the WebRTC status line in place. It moves on worker reports and
+ * grants, neither of which is a reason to re-render the whole page.
+ */
+function paintWebrtcNote(): void {
+  if (!webrtcNote) return;
+  const verdict = webrtcVerdict(webrtcState, config.settings.webrtcProtect, webrtcGranted);
+  webrtcNote.hidden = !verdict;
+  if (!verdict) {
+    webrtcNote.replaceChildren();
+    return;
+  }
+  webrtcNote.replaceChildren(
+    el('span', { class: `st ${verdict.tone}` }, verdict.word),
+    ` - ${verdict.text}`,
+    webrtcGranted === false
+      ? el('span', {}, ' ', el('button', { class: 'linklike', type: 'button', onclick: () => void requestWebrtcPermission() }, 'Allow'))
+      : ''
+  );
+}
+
+/** A fresh status line for a Settings render, painted at once. */
+function makeWebrtcNote(): HTMLElement {
+  const note = el('p', { class: 'srow-note' });
+  note.setAttribute('aria-live', 'polite');
+  webrtcNote = note;
+  paintWebrtcNote();
+  return note;
+}
+
+/** Follow the worker's WebRTC reports while this page is open. */
+async function loadWebrtcState(): Promise<void> {
+  const got = await chrome.storage.session.get(WEBRTC_KEY).catch(() => ({}) as Record<string, unknown>);
+  webrtcState = asWebrtcState((got as Record<string, unknown>)[WEBRTC_KEY]);
+  paintWebrtcNote();
+  updatePermBanners();
+}
+
 /** ipconfig.is origin grant, needed by the exit-IP check and the proxy test. */
 async function ensureExitIpPermission(): Promise<boolean> {
   const has = await chrome.permissions.contains(EXIT_IP_PERMS).catch(() => false);
@@ -1132,6 +1206,27 @@ function permAsks(): PermAsk[] {
       title: 'The route badge can’t see a page start loading',
       body: 'Chrome reports a navigation only when it commits, so a site that hangs - the moment you look at the badge to ask why - leaves it naming the last page’s profile. Navigation access fixes that, and adds no new warning: the badge’s permission already covers it.',
       action: { label: 'Allow', run: () => void requestTabsPermission() },
+    });
+  }
+  if (webrtcPermMissing()) {
+    asks.push({
+      id: 'webrtc',
+      tone: 'warn',
+      icon: 'lock',
+      title: 'WebRTC protection isn’t allowed yet',
+      body: 'It is switched on, but Chrome hasn’t let Sockitt change the WebRTC setting, so a page you reach through a proxy can still learn your real address.',
+      action: { label: 'Allow', run: () => void requestWebrtcPermission() },
+    });
+  }
+  const rtcVerdict = webrtcVerdict(webrtcState, config.settings.webrtcProtect, webrtcGranted);
+  if (rtcVerdict?.overruled) {
+    // No button: no extension can outrank a newer one or a browser policy.
+    asks.push({
+      id: 'webrtc-overruled',
+      tone: 'info',
+      icon: 'alert',
+      title: 'Something else decides WebRTC',
+      body: `WebRTC protection is on, but it isn’t what is in force: ${rtcVerdict.text}`,
     });
   }
   if (incognitoAccessMissing()) {
@@ -1555,6 +1650,14 @@ function switchEditor(profile: SwitchProfile): HTMLElement {
   repaintMap();
 
   const rulesBox = el('div', { class: 'rules' });
+  // Below 720px the table scrolls sideways, and Chrome leaves a field reached by
+  // Tab partly outside it (measured: the route select's last 22px and its focus
+  // ring cut off at 640px). Bring whatever takes focus fully into view - "nearest"
+  // moves nothing that is already visible, and the box's scroll padding keeps the
+  // ring clear of the edge.
+  rulesBox.addEventListener('focusin', (e) => {
+    if (e.target instanceof HTMLElement) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
 
   const ruleRow = (rule: SwitchProfile['rules'][number], index: number): HTMLElement => {
     const typeSel = el('select', { class: 'input' }) as HTMLSelectElement;
@@ -2497,7 +2600,13 @@ function toggleRow(
     checked,
     onchange: async () => {
       const result = await onChange(input.checked);
-      if (result === false) input.checked = !input.checked; // rejected (e.g. permission denied)
+      if (result === false) {
+        // Rejected (a permission declined, sync unavailable): every handler that
+        // says so returns before touching the config, so there is nothing to
+        // save - and saving anyway put "Saved" over the toast saying why not.
+        input.checked = !input.checked;
+        return;
+      }
       scheduleSave();
     },
   }) as HTMLInputElement;
@@ -2725,6 +2834,19 @@ function settingsPanel(): HTMLElement {
           }
           s.exitIpCheck = v;
         }
+      ),
+      toggleRow(
+        'WebRTC protection',
+        'While a proxy carries your traffic, stops WebRTC handing pages the address the proxy hides. Calls in the browser then have no direct route and can fail or stutter; Direct and System leave WebRTC alone. Asks once for “Change your privacy-related settings”.',
+        s.webrtcProtect,
+        async (v) => {
+          if (v && !(await requestWebrtcPermission())) return false;
+          s.webrtcProtect = v;
+          // The setting is what makes a missing grant matter, and what the line under it describes.
+          updatePermBanners();
+          paintWebrtcNote();
+        },
+        makeWebrtcNote()
       ),
       toggleRow('Rules added in the popup go last', 'Off puts them first, ahead of every rule you already have.', s.addToBottom, (v) => {
         s.addToBottom = v;
@@ -3741,7 +3863,13 @@ void Promise.all([loadConfig(), loadUiPrefs()]).then(([c, prefs]) => {
   onTempRulesChanged(reloadOverrides);
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'session' && changes[CONTROL_KEY]) void loadListRouteCtx().then(() => refreshListRoute?.());
+    if (area === 'session' && changes[WEBRTC_KEY]) {
+      webrtcState = asWebrtcState(changes[WEBRTC_KEY].newValue);
+      paintWebrtcNote();
+      updatePermBanners();
+    }
   });
+  void loadWebrtcState();
   // Flag settings that arrived without their permission — imported or synced
   // configs, profiles created before auth support, or a grant revoked from
   // chrome://extensions.
