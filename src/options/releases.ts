@@ -27,6 +27,20 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    from: '1.30.0',
+    date: '30 December 2026',
+    title: 'Maps that fit the window',
+    notes: [
+      'A finishing pass over the whole interface. Every tab, setting and button is where it was.',
+      'The maps fit their window. With six or more rules, or in a narrower window, the lines ran off the right-hand edge and took the destinations’ names, tab counts and Test buttons with them. Now the spacing closes up first; if that is not enough, All requests moves under the start of its line and tab counts go under the names; and only then do the last rules share one junction. An Auto switch’s own map and rules table fit too.',
+      'Things line up. Fields, buttons and tables end on the page’s edge, names and addresses on one row share a baseline, and on the Overview the tab counts and Test buttons stand in columns of their own.',
+      'In the popup, this site’s rule and its override share one set of columns, and while an override is on, the rule it pauses is written in them too.',
+      'The ✕ that deletes a rule is always at the end of its row, instead of appearing when you point at it.',
+      'Every time is on a 24-hour clock, whatever the browser’s language, and the Overview and the error log now agree on when a proxy last failed.',
+      'Pressing Enter on Test or Update now keeps your place on the page; the keyboard’s focus used to be lost while the button worked.',
+    ],
+  },
+  {
     from: '1.29.0',
     date: '19 December 2026',
     title: 'WebRTC stays inside the proxy',

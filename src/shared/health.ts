@@ -14,6 +14,7 @@ import {
   referencedTargets,
   reachableFrom,
 } from './types';
+import { agoInWords } from './ui';
 
 /**
  * Configuration audit — the checks behind the dashboard's health card.
@@ -269,7 +270,7 @@ function auditRuleList(p: RuleListProfile, ctx: HealthContext, out: HealthIssue[
         id: `list-stale:${p.id}`,
         level: 'warn',
         title: `${p.name} has not refreshed`,
-        detail: `Last fetched ${Math.floor(age / (24 * HOUR_MS))} day(s) ago; it is set to update every ${p.updateIntervalH} h.`,
+        detail: `Last fetched ${agoInWords(p.lastUpdated, ctx.now)}; it is set to update every ${p.updateIntervalH === 1 ? 'hour' : `${p.updateIntervalH} hours`}.`,
         profileId: p.id,
         fix: { kind: 'update-list', label: 'Fetch now' },
       });

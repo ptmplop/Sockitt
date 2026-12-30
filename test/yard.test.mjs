@@ -116,6 +116,143 @@ test('interleaved destinations cross, and the crossing is reported', () => {
   assert.equal(crossed[0].track.id, 'p-home');
 });
 
+test('a crossing is reported where the diagonal meets the track it passes under', () => {
+  const s = {
+    ...office,
+    rules: [
+      { id: 'a', enabled: true, type: 'hostWildcard', pattern: '*.a', targetId: 'p-work' },
+      { id: 'b', enabled: true, type: 'hostWildcard', pattern: '*.b', targetId: 'p-home' },
+      { id: 'c', enabled: true, type: 'hostWildcard', pattern: '*.c', targetId: 'p-work' },
+    ],
+  };
+  const y = lib.layoutYard(config([work, home, s]), 'p-office');
+  for (const { branch, track, x } of lib.crossings(y)) {
+    const [x1, y1, x2] = branch.diagonal;
+    assert.ok(x > x1 && x < x2, 'the crossing lies on the diagonal');
+    assert.ok(near(x - x1, track.y - y1), 'and at the height of the track');
+    assert.ok(x > track.startX, 'where the track has already begun');
+  }
+});
+
+test('a map gives way to its page: it closes up first, folds next, and no further than its geometry says', () => {
+  const many = (n) => ({
+    ...office,
+    rules: Array.from({ length: n }, (_, i) => ({
+      id: `r${i}`, enabled: true, type: 'hostWildcard', pattern: `*.site${i}.example.com`, targetId: ['p-work', 'p-home', 'direct'][i % 3],
+    })),
+  });
+  for (const [g, rooms] of [
+    [lib.FULL, [1400, 1176, 1000, 912, 800, 700, 500]],
+    [lib.NARROW, [1100, 912, 772, 620, 480, 408, 320]],
+    [lib.COMPACT, [880, 710, 640, 520, 460, 380]],
+  ]) {
+    for (const n of [1, 3, 5, 6, 12]) {
+      const c = config([work, home, many(n)]);
+      const natural = lib.layoutYard(c, 'p-office', { ...g, minWidth: 0 });
+      let last = Infinity;
+      for (const room of rooms) {
+        const page = room + g.ends;
+        const y = lib.fitYard(c, 'p-office', g, page);
+        assertGeometry(y);
+        const drawn = y.junctions.length;
+        const fewest = Math.min(g.minJunctions, n);
+        // Fits, unless folding all it may still leaves it wider than the page.
+        assert.ok(y.width + g.minEnds <= page || drawn === fewest, `${n} rules on ${page}: ${y.width} wide with ${drawn} junctions`);
+        assert.ok(drawn >= fewest && drawn <= last, 'fewer junctions only as the page narrows, and never too few');
+        last = drawn;
+        // Every rule is on the map whatever its width: on its own, or in the fold.
+        assert.deepEqual(y.junctions.flatMap((j) => j.ruleIndexes).sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i));
+        // Room to spare is not spent folding or squeezing.
+        if (natural.width <= room) {
+          assert.equal(drawn, natural.junctions.length);
+          assert.deepEqual(y.junctions.map((j) => j.x), natural.junctions.map((j) => j.x));
+        }
+        // An editor's lines run the width of the page, so its names line up.
+        if (g === lib.COMPACT && y.width <= room) assert.equal(y.width, room);
+      }
+    }
+  }
+});
+
+/** A switch of `n` rules that take turns between `targets`. */
+const turns = (n, targets) => ({
+  ...office,
+  rules: Array.from({ length: n }, (_, i) => ({
+    id: `r${i}`, enabled: true, type: 'hostWildcard', pattern: `*.site${i}.example.com`, targetId: targets[i % targets.length],
+  })),
+});
+const third = { ...home, id: 'p-third', name: 'Frankfurt HTTPS' };
+const pin = { id: 't1', enabled: true, type: 'hostWildcard', pattern: '*.example.org', targetId: 'p-home' };
+/** Page widths: 1176 is the most a page is ever given, 972 a 1024 window's, 820 an 860's, 593 a 640's beside a scrollbar. */
+const onPage = (y, page) => y.width + (y.narrow ? lib.NARROW : lib.FULL).minEnds <= page;
+
+test('six rules fit the Overview at 1440 as they are, with every destination named', () => {
+  const y = lib.fitPage(config([work, home, turns(6, ['p-work', 'p-home'])]), 'p-office', 1176);
+  assert.equal(y.narrow, false);
+  assert.ok(onPage(y, 1176));
+  assert.equal(y.junctions.length, 6);
+});
+
+test('a full map gives up the origin label’s column before it folds a rule', () => {
+  for (const n of [1, 3, 5, 6, 12]) {
+    const c = config([work, home, turns(n, ['p-work', 'p-home'])]);
+    let last = Infinity;
+    for (let page = 1176; page >= 560; page -= 8) {
+      const y = lib.fitPage(c, 'p-office', page);
+      assertGeometry(y);
+      const drawn = y.junctions.length;
+      assert.ok(onPage(y, page), `${n} rules on ${page}: ${y.width} wide with ${drawn} junctions`);
+      if (drawn < Math.min(n, 6)) assert.ok(y.narrow, 'only the narrow map folds');
+      assert.ok(drawn <= last, 'and never draws more on a narrower page');
+      last = drawn;
+    }
+    const at = (page) => lib.fitPage(c, 'p-office', page).junctions.length;
+    assert.equal(at(972), Math.min(n, 6), 'every junction is still there at 1024');
+    assert.ok(at(820) >= Math.min(n, 4), 'four at 860');
+    assert.ok(at(593) >= Math.min(n, 2), 'two at 640, beside a scrollbar');
+  }
+});
+
+test('four destinations fit a 640 window, and with an override a 680 one', () => {
+  const c = config([work, home, third, turns(6, ['p-work', 'p-home', 'p-third'])]);
+  for (const [overrides, least] of [[[], 608], [[pin], 640]]) {
+    for (const page of [1176, 972, 820, 680, least]) {
+      const y = lib.fitPage(c, 'p-office', page, overrides);
+      assertGeometry(y);
+      assert.ok(onPage(y, page), `${overrides.length} overrides on ${page}: ${y.width} wide`);
+      assert.deepEqual(y.junctions.flatMap((j) => j.ruleIndexes), [0, 1, 2, 3, 4, 5]);
+    }
+  }
+  // With nothing drawn before it, the fold is not "more" rules.
+  const y = lib.fitPage(c, 'p-office', 608, [pin]);
+  assert.deepEqual(y.junctions.map((j) => j.caption), ['Override', '6 rules']);
+});
+
+test('a line keeps its place in the stack however much is folded', () => {
+  const c = config([work, home, third, turns(9, ['p-work', 'p-home', 'p-third'])]);
+  const stack = (page) => lib.fitPage(c, 'p-office', page).tracks.map((t) => t.id);
+  assert.deepEqual(stack(1176), ['direct', 'p-third', 'p-home', 'p-work'], 'first reached, lowest');
+  for (let page = 1168; page >= 560; page -= 8) assert.deepEqual(stack(page), stack(1176));
+});
+
+test('lines stand as far apart as their ends are tall, and the drawing holds them all', () => {
+  const c = config([work, home, third, turns(6, ['p-work', 'p-home', 'p-third'])]);
+  const plain = lib.layoutYard(c, 'p-office');
+  const few = new Map([['direct', 64], ['p-work', 64], ['p-home', 44], ['p-third', 44]]);
+  assert.deepEqual(lib.layoutYard(c, 'p-office', lib.FULL, [], few), plain, 'ends with room to spare move nothing');
+  const tall = new Map([['direct', 132], ['p-third', 45], ['p-home', 88], ['p-work', 121]]);
+  for (const page of [1176, 972, 820, 680]) {
+    const y = lib.fitPage(c, 'p-office', page, [], tall);
+    assertGeometry(y);
+    const span = (t) => [t.y - tall.get(t.id) / 2, t.y + tall.get(t.id) / 2];
+    const ends = y.tracks.map(span);
+    assert.ok(ends[0][0] >= 0, 'the first end starts inside the drawing');
+    assert.ok(ends.at(-1)[1] <= y.height, 'the last one ends inside it');
+    for (let i = 1; i < ends.length; i++) assert.ok(ends[i][0] - ends[i - 1][1] >= 8, `ends ${i - 1} and ${i} stand clear of each other`);
+    assert.ok(y.tracks.every((t) => Number.isInteger(t.y)), 'lines land on whole pixels');
+  }
+});
+
 test('past six rules the rest fold into one wide junction', () => {
   const rules = Array.from({ length: 24 }, (_, i) => ({
     id: `r${i}`, enabled: i !== 9, type: 'hostWildcard', pattern: `*.site${i}.example.com`, targetId: i % 2 ? 'p-work' : 'p-home',

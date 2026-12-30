@@ -38,6 +38,63 @@ export function relativeTime(at: number, now = Date.now()): string {
 }
 
 /**
+ * While a button's work is out it looks and reads as unavailable, and its
+ * handler ignores a second press. Not `disabled`: that takes the keyboard's focus
+ * off it, and the reader's place on the page with it.
+ */
+export function setBusy(button: Element, busy: boolean): void {
+  if (busy) button.setAttribute('aria-disabled', 'true');
+  else button.removeAttribute('aria-disabled');
+}
+
+export function isBusy(button: Element): boolean {
+  return button.getAttribute('aria-disabled') === 'true';
+}
+
+/** "yesterday", "3 days ago": relativeTime's abbreviations read badly in a sentence. */
+export function agoInWords(at: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - at) / 60_000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+/**
+ * "14:05", or "14:05:09" for a log — one clock for every time on every page.
+ * 24-hour, as the time-of-day rules are written. h23 rather than hour12: false,
+ * which some locales read as a day that starts at "24:00".
+ */
+export function clock(at: number, seconds = false): string {
+  return new Date(at).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(seconds && { second: '2-digit' }),
+    hourCycle: 'h23',
+  });
+}
+
+/** "today, 09:21", "yesterday, 09:21", "30 Dec, 09:21": when something happened, for a sentence. */
+export function stamp(at: number, seconds = false, now = Date.now()): string {
+  const midnight = (t: number): number => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(now) - midnight(at)) / 86_400_000);
+  const then = new Date(at);
+  const day =
+    days === 0
+      ? 'today'
+      : days === 1
+        ? 'yesterday'
+        : then.toLocaleDateString('en-GB', {
+            day: 'numeric',
+            month: 'short',
+            ...(then.getFullYear() !== new Date(now).getFullYear() && { year: 'numeric' }),
+          });
+  return `${day}, ${clock(at, seconds)}`;
+}
+
+/**
  * A mask icon from theme.css's set (--i-alert, --i-check, …), painted in the
  * text colour around it. setProperty, not el()'s style object: Object.assign
  * onto a CSSStyleDeclaration silently drops custom properties.

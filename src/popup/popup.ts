@@ -883,7 +883,7 @@ function routeView(t: ActiveTab): RouteView {
     case 'list-match':
       return {
         strip: {
-          how: { kind: 'all' },
+          how: { kind: 'list' },
           dest,
           broken: failure.broken,
           label: `Listed in ${ownerName}, so this tab goes to ${dest.name}${failingNote}`,
@@ -995,12 +995,12 @@ function hereSection(): HTMLElement {
     el(
       'div',
       { class: 'here-host' },
-      t ? el('span', { class: 'h', title: t.host }, t.host) : el('span', { class: 'h none' }, '-'),
+      t ? el('span', { class: 'h', title: t.host }, t.host) : el('span', { class: 'h none' }, 'Not a web page'),
       label
     )
   );
   if (!t) {
-    section.append(el('p', { class: 'here-why' }, 'No web page here. Sockitt routes http(s) sites only.'));
+    section.append(el('p', { class: 'here-why' }, 'Sockitt only routes http and https sites.'));
   } else {
     const view = routeView(t);
     const why = el('p', { class: 'here-why' }, ...view.why);
@@ -1118,8 +1118,23 @@ async function requestTabRetry(): Promise<void> {
   await chrome.storage.session.set({ [RELOAD_KEY]: request });
 }
 
+/**
+ * One row for this site: a label, what the row covers, its route and its
+ * action, in columns every row shares. `wide` is the row whose action has more
+ * to say than "Set": it has the last column to itself, and the rest closes up.
+ */
 function siteLine(cls: string, label: HTMLElement, ...rest: Array<Node | null>): HTMLElement {
   return el('div', { class: `site-line sm-field${cls ? ` ${cls}` : ''}` }, label, ...rest);
+}
+
+/** What a row covers, in words or as the pattern itself. */
+const siteWhat = (text: string, asPattern = false): HTMLElement =>
+  el('span', { class: `site-what${asPattern ? ' mono' : ''}`, title: asPattern ? text : undefined }, text);
+
+/** A route said rather than offered: its line key and its name. */
+function routeWord(targetId: string): HTMLElement {
+  const name = routeName(targetId);
+  return el('span', { class: 'rv' }, lineKey(targetId), el('span', { class: 'nm', title: name }, el('span', { class: 'vh' }, 'to '), name));
 }
 
 const lab = (text: string, forId?: string): HTMLElement =>
@@ -1156,10 +1171,13 @@ function switchSiteLines(active: SwitchProfile, t: ActiveTab): HTMLElement[] {
   let ruleLine: HTMLElement;
   if (override) {
     // Nothing here routes while the override stands, so nothing here is a control.
-    const text = matched
-      ? [mono(matched.pattern), ` to ${routeName(matched.targetId)}, paused`]
-      : [`Default route to ${routeName(active.defaultTargetId)}, paused`];
-    ruleLine = siteLine('greyed', lab(matched ? `Rule ${n}` : 'No rule'), el('p', { class: 'site-held' }, ...text));
+    ruleLine = siteLine(
+      'greyed',
+      lab(matched ? `Rule ${n}` : 'No rule'),
+      matched ? siteWhat(matched.pattern, true) : siteWhat('Default route'),
+      routeWord(matched ? matched.targetId : active.defaultTargetId),
+      el('span', { class: 'site-state' }, 'paused')
+    );
   } else if (matched) {
     const pattern = el('input', {
       class: 'input mono qf',
@@ -1251,7 +1269,7 @@ function switchSiteLines(active: SwitchProfile, t: ActiveTab): HTMLElement[] {
     );
     del.setAttribute('aria-label', `Delete rule ${n}, ${matched.pattern}`);
     pattern.setAttribute('aria-label', `Rule ${n} pattern`);
-    ruleLine = siteLine('', lab(`Rule ${n}`, 'site-pat'), el('div', { class: 'site-ctl' }, pattern, target.wrap), del);
+    ruleLine = siteLine('', lab(`Rule ${n}`, 'site-pat'), pattern, target.wrap, del);
   } else {
     const target = routeSelect({
       value: proxyProfiles(config)[0]?.id ?? DIRECT,
@@ -1288,9 +1306,9 @@ function switchSiteLines(active: SwitchProfile, t: ActiveTab): HTMLElement[] {
     // What the new rule would match, as a caption under the picker: inline, the
     // row has no room left for a real host once the picker and button are in.
     ruleLine = siteLine(
-      'no-rule',
+      'wide no-rule',
       lab('No rule'),
-      el('div', { class: 'site-ctl' }, target.wrap),
+      target.wrap,
       add,
       el('p', { class: 'site-cap', title: `A new rule would match *.${t.host}` }, 'for ', mono(`*.${t.host}`))
     );
@@ -1318,14 +1336,8 @@ function switchSiteLines(active: SwitchProfile, t: ActiveTab): HTMLElement[] {
     overrideLine = siteLine(
       'override set',
       lab('Override'),
-      el(
-        'p',
-        { class: 'ov-chip' },
-        el('span', { class: 'mono', title: override.pattern }, override.pattern),
-        icon('arrow', 'sm'),
-        lineKey(override.targetId),
-        el('b', { title: routeName(override.targetId) }, routeName(override.targetId))
-      ),
+      siteWhat(override.pattern, true),
+      routeWord(override.targetId),
       end
     );
   } else {
@@ -1333,11 +1345,14 @@ function switchSiteLines(active: SwitchProfile, t: ActiveTab): HTMLElement[] {
     // a working route chosen for the user, and the one ink button in view.
     const failure = failureFor(route.bypassed ? DIRECT : route.targetId);
     const fix = failure.touches && failure.presetId !== undefined;
+    // "Set" leaves room on the row to say how long it lasts; the two longer
+    // actions need that room, so the picker says it instead.
+    const wide = fix || pending;
     const picker = routeSelect({
       value: fix ? failure.presetId! : '',
       label: 'Override this site until the browser restarts, via',
       focusKey: 'ov-select',
-      placeholder: fix ? undefined : 'Until restart: choose a route',
+      placeholder: fix ? undefined : wide ? 'Until restart: choose a route' : 'Choose a route',
       exclude: currentKey,
     });
     picker.select.id = 'site-ovr';
@@ -1368,7 +1383,13 @@ function switchSiteLines(active: SwitchProfile, t: ActiveTab): HTMLElement[] {
       },
       pending ? 'Set & retry' : fix ? 'Set & reload' : 'Set'
     );
-    overrideLine = siteLine('override', lab('Override', 'site-ovr'), el('div', { class: 'site-ctl' }, picker.wrap), set);
+    overrideLine = siteLine(
+      `override${wide ? ' wide' : ''}`,
+      lab('Override', 'site-ovr'),
+      wide ? null : siteWhat('Until restart'),
+      picker.wrap,
+      set
+    );
   }
 
   // The route in force comes first: the override while there is one.
@@ -1416,28 +1437,25 @@ function proxyBypassLine(profile: ProxyProfile, host: string, matchUrl: string):
       icon('x')
     );
     remove.setAttribute('aria-label', `Stop sending ${stored} direct`);
-    return siteLine(
-      'bypass set',
-      lab('This site'),
-      el('p', { class: 'ov-chip' }, el('span', { class: 'mono', title: stored }, stored), icon('arrow', 'sm'), lineKey(DIRECT), el('b', {}, 'Direct')),
-      remove
-    );
+    return siteLine('bypass set', lab('This site'), siteWhat(stored, true), routeWord(DIRECT), remove);
   }
 
   // Already Direct via a broader bypass entry (<local>, a parent wildcard, a CIDR block…) — read only.
   if (testBypass(bypass, matchUrl, host)) {
-    return siteLine('', lab('This site'), el('p', { class: 'site-held' }, 'Already sent direct by this proxy’s bypass list. Edit it in Options.'));
+    return siteLine('', lab('This site'), el('p', { class: 'site-note' }, 'Already sent direct by this proxy’s bypass list. Edit it in Options.'));
   }
 
   // Not bypassed — offer to add it.
+  const covers = siteWhat(entry, true);
+  covers.title = `Would add ${entry} to the bypass list`;
   return siteLine(
-    '',
+    'wide',
     lab('This site'),
-    el('div', { class: 'site-ctl' }, el('span', { class: 'site-pat mono', title: `Would add ${entry} to the bypass list` }, entry)),
+    covers,
     el(
       'button',
       {
-        class: 'btn sm',
+        class: 'btn sm offer',
         type: 'button',
         title: `Send ${host} straight to the network, past this proxy`,
         dataset: { focus: 'bypass-add' },
@@ -1571,7 +1589,7 @@ function followRegularRow(): HTMLElement {
     id: '',
     keyId: config.activeId,
     name: 'Same as regular windows',
-    sub: `Follows ${routeName(config.activeId)}`,
+    sub: routeName(config.activeId),
     subMono: false,
     title: `Incognito windows route the way regular windows do - now through ${routeName(config.activeId)}`,
   });

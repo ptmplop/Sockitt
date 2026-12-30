@@ -11,7 +11,14 @@
    narrow); IBM Plex Mono is for anything a person might paste. block, not
    swap: the files are local and both pages preload the two that paint first,
    so the popup never flashes a fallback face. static/fonts/README.md says how
-   the subsets were cut and why not npm. */
+   the subsets were cut and why not npm.
+
+   The two faces disagree about how tall a line is (Archivo .88/.21 of the size,
+   Plex 1.03/.28), and Chrome rounds each to whole pixels — so an address
+   beside a word sat up to 2px off its baseline, and a line grew by a pixel when
+   an address was in it. Plex therefore takes Archivo's metrics, scaled for being
+   set one step smaller than the text around it: mono at 13px shares a baseline
+   with Archivo at 14px, and 12 with 13, at every display density. */
 @font-face {
   font-family: "Archivo";
   font-style: normal;
@@ -26,6 +33,9 @@
   font-weight: 400;
   font-display: block;
   src: url("fonts/plex-mono-400.woff2") format("woff2");
+  ascent-override: 94%;
+  descent-override: 21%;
+  line-gap-override: 0%;
 }
 @font-face {
   font-family: "IBM Plex Mono";
@@ -33,6 +43,9 @@
   font-weight: 500;
   font-display: block;
   src: url("fonts/plex-mono-500.woff2") format("woff2");
+  ascent-override: 94%;
+  descent-override: 21%;
+  line-gap-override: 0%;
 }
 @font-face {
   font-family: "IBM Plex Mono";
@@ -40,6 +53,9 @@
   font-weight: 600 700;
   font-display: block;
   src: url("fonts/plex-mono-600.woff2") format("woff2");
+  ascent-override: 94%;
+  descent-override: 21%;
+  line-gap-override: 0%;
 }
 
 /* ---- tokens: light ---- */
@@ -71,6 +87,12 @@
   --bad: #d92d20;   --bad-ink: #b42318;   --bad-tint: #fef3f2;  --bad-edge: #f6c4bf;
   --warn: #b07000;  --warn-ink: #8a5300;  --warn-tint: #fff8e6; --warn-edge: #f3d9a4;
   --good: #16a34a;  --good-ink: #067647;  --good-tint: #ecfdf3;
+
+  /* one height for every control that can share a row, a small one for a button
+     inside a list, and a large one for the two address fields */
+  --ctl: 34px;
+  --ctl-sm: 28px;
+  --ctl-lg: 38px;
 
   /* shape */
   --radius-lg: 10px;  /* callouts, menus, the popup window */
@@ -165,7 +187,7 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 400 14px/1.5 var(--font);
+  font: 400 14px/21px var(--font);
   font-stretch: 102%;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -173,13 +195,18 @@ body {
 
 button, input, select, textarea { font: inherit; font-stretch: inherit; color: inherit; }
 
-/* ---- type ---- */
+/* ---- type ----
+   Seven sizes, whole pixels, each with a whole-pixel line: 12/18, 13/20, 14/21,
+   16/24, 21/28, 30/34, 46/48. Rank inside a size is weight and ink, never half a
+   pixel. A line is 21px unless a rule says otherwise, and always in pixels: 1.5
+   on 13px text is 19.5, and Chrome puts the odd half above or below the words
+   depending on where the box lands. */
 .mono, code, kbd, samp { font-family: var(--mono); font-stretch: 100%; letter-spacing: 0; }
-.t-display { font-size: 46px; line-height: 1.04; font-weight: 600; font-stretch: 112%; letter-spacing: -0.024em; margin: 0; }
-.t-title { font-size: 30px; line-height: 1.12; font-weight: 600; font-stretch: 110%; letter-spacing: -0.018em; margin: 0; }
-.t-h3 { font-size: 16px; line-height: 1.3; font-weight: 650; font-stretch: 104%; letter-spacing: -0.004em; margin: 0; }
-.t-label { font-size: 12.5px; line-height: 1.3; font-weight: 600; font-stretch: 92%; letter-spacing: 0.01em; color: var(--ink-3); }
-.meta { font-size: 13px; color: var(--ink-3); }
+.t-display { font-size: 46px; line-height: 48px; font-weight: 600; font-stretch: 112%; letter-spacing: -0.024em; margin: 0; }
+.t-title { font-size: 30px; line-height: 34px; font-weight: 600; font-stretch: 110%; letter-spacing: -0.018em; margin: 0; }
+.t-h3 { font-size: 16px; line-height: 24px; font-weight: 650; font-stretch: 104%; letter-spacing: -0.004em; margin: 0; }
+.t-label { font-size: 13px; line-height: 20px; font-weight: 600; font-stretch: 92%; letter-spacing: 0.01em; color: var(--ink-3); }
+.meta { font-size: 13px; line-height: 20px; color: var(--ink-3); }
 .muted { color: var(--ink-3); }
 .ink2 { color: var(--ink-2); }
 /* Figures compared down a column or re-rendered in place hold their width.
@@ -214,10 +241,13 @@ button, input, select, textarea { font: inherit; font-stretch: inherit; color: i
 .ic.lg { width: 18px; height: 18px; }
 
 /* ---- status: an icon and a word, never a dot or a pill ---- */
-.st { display: inline-flex; align-items: center; gap: 6px; font-weight: 550; }
+/* baseline, not center: a flex box takes its baseline from its first item, and
+   that is the icon — which lifted the words 3px off the sentence they sit in. */
+.st { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 550; }
 .st::before {
   content: "";
   flex: none;
+  align-self: center;
   width: 14px;
   height: 14px;
   background: var(--st-icon);
@@ -244,36 +274,41 @@ button, input, select, textarea { font: inherit; font-stretch: inherit; color: i
 .btn {
   --btn-face: var(--paper);
   --btn-face-hover: var(--hover);
+  --btn-face-press: var(--press);
   --btn-edge: var(--field);
   --btn-ink: var(--ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 32px;
-  padding: 5px 13px;
+  min-height: var(--ctl);
+  /* The pixel on top centres the capitals: text is hung from its baseline, and
+     Chrome rounds what is left over upwards. Fields carry the same one. */
+  padding: 1px 13px 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--btn-edge);
   background: var(--btn-face);
   color: var(--btn-ink);
   cursor: pointer;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 550;
   font-stretch: 100%;
-  line-height: 1.2;
+  line-height: 21px;
   white-space: nowrap;
   transition: background-color 0.12s, border-color 0.12s, color 0.12s;
 }
 .btn:hover { background: var(--btn-face-hover); }
+.btn:active:not(:disabled) { background: var(--btn-face-press); }
 .btn.primary {
   --btn-face: var(--ink);
   --btn-face-hover: var(--ink-2);
+  --btn-face-press: var(--ink);
   --btn-edge: var(--ink);
   --btn-ink: var(--on-ink);
 }
 .btn.primary:hover { border-color: var(--ink-2); }
 .btn.danger { --btn-ink: var(--bad-ink); }
-.btn.danger:hover:not(:disabled) { --btn-face-hover: var(--bad-tint); }
+.btn.danger:hover:not(:disabled) { --btn-face-hover: var(--bad-tint); --btn-face-press: var(--bad-edge); }
 .btn.ghost,
 .btn.quiet {
   --btn-face: transparent;
@@ -285,12 +320,15 @@ button, input, select, textarea { font: inherit; font-stretch: inherit; color: i
 .btn.quiet:hover { color: var(--ink); }
 .btn.ghost.danger,
 .btn.quiet.danger { --btn-ink: var(--bad-ink); }
-.btn.sm { min-height: 28px; padding: 3px 10px; font-size: 13px; }
-.btn.icon { padding: 0; width: 32px; min-height: 32px; height: 32px; }
-.btn.icon.sm { width: 28px; min-height: 28px; height: 28px; }
+.btn.sm { min-height: var(--ctl-sm); padding: 0 10px; font-size: 13px; line-height: 20px; }
+.btn.icon { padding: 0; width: var(--ctl); height: var(--ctl); }
+.btn.icon.sm { width: var(--ctl-sm); height: var(--ctl-sm); }
+/* A button with no edge at the end of a row: its words, not its hover face, end
+   where the column does. */
+.btn.quiet.flush { margin-right: -10px; }
 .btn .ic { margin: 0 -1px; }
 .btn:disabled,
-.btn[disabled] { opacity: 0.45; cursor: default; --btn-face-hover: var(--btn-face); }
+.btn[aria-disabled="true"] { opacity: 0.45; cursor: default; --btn-face-hover: var(--btn-face); --btn-face-press: var(--btn-face); }
 
 /* ---- focus: an ink ring, held off the control ---- */
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -300,13 +338,14 @@ button, input, select, textarea { font: inherit; font-stretch: inherit; color: i
 .input,
 select.input {
   width: 100%;
-  min-height: 34px;
-  padding: 6px 11px;
+  height: var(--ctl);
+  padding: 1px 11px 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--field-edge);
   background: var(--paper);
   color: var(--ink);
   font-size: 14px;
+  line-height: 21px;
   outline: none;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
@@ -316,7 +355,7 @@ select.input {
 .input.invalid { border-color: var(--bad); }
 .input.invalid:focus { box-shadow: 0 0 0 1px var(--bad); }
 .input.mono { font-family: var(--mono); font-stretch: 100%; font-size: 13px; }
-textarea.input { line-height: 1.6; resize: vertical; }
+textarea.input { height: auto; padding: 8px 11px; line-height: 21px; resize: vertical; }
 select.input {
   cursor: pointer;
   appearance: none;
@@ -463,12 +502,13 @@ select.input {
 .jn-num.dim { fill: var(--ink-3); }
 .jn-pin { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .jn-pin.lit, .jn-pin.on-lit { stroke: var(--on-ink); }
-.y-pat { font-family: var(--mono); font-size: 12.5px; font-weight: 500; fill: var(--ink); text-anchor: middle; }
+.jn-pin.dim { stroke: var(--ink-3); }
+.y-pat { font-family: var(--mono); font-size: 12px; font-weight: 500; fill: var(--ink); text-anchor: middle; }
 .y-kind { font-family: var(--font); font-stretch: 92%; font-size: 12px; font-weight: 500; fill: var(--ink-3); text-anchor: middle; }
 .y-pat.dim, .y-kind.dim { fill: var(--ink-3); font-weight: 400; }
-.y-org { font-family: var(--font); font-size: 13.5px; font-weight: 600; fill: var(--ink); }
+.y-org { font-family: var(--font); font-size: 14px; font-weight: 600; fill: var(--ink); }
 .y-org.mono { font-family: var(--mono); font-size: 12px; }
-.y-sub { font-family: var(--font); font-size: 12.5px; fill: var(--ink-3); }
+.y-sub { font-family: var(--font); font-size: 13px; fill: var(--ink-3); }
 .y-term { font-family: var(--font); font-size: 14px; font-weight: 600; fill: var(--ink); }
 
 /* ---- the strip: one request's route, small ---- */
@@ -486,12 +526,14 @@ select.input {
   gap: 9px;
   margin: 0;
   font-size: 14px;
+  line-height: 22px;
   font-weight: 600;
   white-space: nowrap;
 }
 .strip.flat .strip-dest { top: 1px; }
 .strip-dest .stop { flex: none; width: 4px; height: 22px; border-radius: 1px; background: var(--line, var(--ink-3)); }
-.strip-dest .nm { overflow: hidden; text-overflow: ellipsis; }
+/* Two pixels on top, one of them felt: the capitals centre on the line. */
+.strip-dest .nm { padding-top: 2px; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- toast ---- */
 .toast {
@@ -504,7 +546,7 @@ select.input {
   background: var(--ink);
   color: var(--on-ink);
   box-shadow: var(--shadow-pop);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 550;
   opacity: 0;
   transition: opacity 0.18s, translate 0.18s;
@@ -527,8 +569,8 @@ select.input {
   border-radius: var(--radius-lg);
   background: var(--tone-tint);
   border: 1px solid var(--tone-edge);
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 21px;
   color: var(--ink-2);
 }
 .callout::before {
@@ -544,8 +586,10 @@ select.input {
 .callout.info { --tone-tint: var(--ground); --tone-edge: var(--rule); --tone-icon: var(--ink-3); --tone-i: var(--i-info); }
 .callout > b, .callout h3, .callout strong { color: var(--ink); }
 .callout .acts { display: flex; gap: 8px; flex-wrap: wrap; align-self: center; }
-.callout .btn { background: var(--paper); }
-.callout .btn.primary { background: var(--ink); }
+.callout .btn.quiet { --btn-face-hover: color-mix(in srgb, var(--ink) 6%, transparent); --btn-face-press: color-mix(in srgb, var(--ink) 10%, transparent); }
+
+/* The last line of a paragraph is never one word. */
+:where(p, li, dd) { text-wrap: pretty; }
 
 /* A ring held 2px off the border box would be sliced at a scroller's edge. */
 .btn, .input, .toggle, .check, .row, a, [tabindex] { scroll-margin: 10px; }

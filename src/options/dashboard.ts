@@ -27,9 +27,9 @@ import {
   TABS_PERMS,
   profileById,
 } from '../shared/types';
-import { el, icon, relativeTime, toast } from '../shared/ui';
-import { FULL, RULE_LABEL, YardLayout, YardTrace, colourOf, layoutYard, traceYard } from '../shared/yard';
-import { yardSvg } from './yardview';
+import { agoInWords, clock, el, icon, relativeTime, stamp, toast } from '../shared/ui';
+import { FULL, RULE_LABEL, YardLayout, YardTrace, colourOf, fitPage, layoutYard, traceYard } from '../shared/yard';
+import { fittedMap, yardSvg } from './yardview';
 
 /**
  * The Overview — the options tab's landing page.
@@ -195,8 +195,9 @@ function summaryOf(config: Config, id: string): Array<Node | string> {
 /** "on since 12:22", from the activation history when it knows. */
 function sinceLine(config: Config): string {
   const last = [...history].reverse().find((e) => e.id === config.activeId);
-  if (last) return ` · on since ${new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  return appliedAt ? ` · applied ${relativeTime(appliedAt)}` : '';
+  // A browser can stay open for days: name the day once it is not today.
+  if (last) return ` · on since ${stamp(last.at).replace(/^today, /, '')}`;
+  return appliedAt ? ` · applied ${agoInWords(appliedAt)}` : '';
 }
 
 /* ---------------- the failure banner ---------------- */
@@ -206,6 +207,9 @@ function alertSection(): { node: HTMLElement; refresh: () => void } {
   const refresh = (): void => {
     const config = host.config();
     const alert = host.alert();
+    // One ink action at a time. While another extension holds the proxy nothing
+    // else here can be put right, so that is the one.
+    const taken = controlLevel === 'controlled_by_other_extensions';
     const out: HTMLElement[] = [];
     if (alert) {
       const via = alert.via ? profileById(config, alert.via.id) : undefined;
@@ -232,7 +236,7 @@ function alertSection(): { node: HTMLElement; refresh: () => void } {
             el(
               'p',
               {},
-              `${alert.streak} request${alert.streak === 1 ? '' : 's'} failed, the last ${relativeTime(alert.lastAt)}, with `,
+              `${alert.streak} request${alert.streak === 1 ? '' : 's'} failed, the last ${agoInWords(alert.lastAt)}, with `,
               el('span', { class: 'mono' }, errorHeadline(alert)),
               `.${doubt}`
             )
@@ -243,30 +247,29 @@ function alertSection(): { node: HTMLElement; refresh: () => void } {
             via && via.kind === 'proxy'
               ? el('button', { class: 'btn', type: 'button', onclick: () => void requestTest(via) }, `Test ${via.name}`)
               : null,
-            el('button', { class: 'btn primary', type: 'button', onclick: () => host.open('@errors') }, 'Open errors')
+            el('button', { class: `btn${taken ? '' : ' primary'}`, type: 'button', onclick: () => host.open('@errors') }, 'Open errors')
           )
         )
       );
     }
-    if (controlLevel === 'controlled_by_other_extensions' || controlLevel === 'not_controllable') {
-      const hostile = controlLevel === 'controlled_by_other_extensions';
+    if (taken || controlLevel === 'not_controllable') {
       out.push(
         el(
           'div',
-          { class: `callout${hostile ? ' bad' : ' info'}`, role: hostile ? 'alert' : undefined },
+          { class: `callout${taken ? ' bad' : ' info'}`, role: taken ? 'alert' : undefined },
           el(
             'div',
             {},
-            el('h2', { class: 'callout-t' }, hostile ? 'Another extension is controlling the proxy' : 'Proxy settings are locked by policy'),
+            el('h2', { class: 'callout-t' }, taken ? 'Another extension is controlling the proxy' : 'Proxy settings are locked by policy'),
             el(
               'p',
               {},
-              hostile
+              taken
                 ? 'Chrome is applying another extension’s proxy settings, so none of the routes below are in force. Chrome gives the proxy to the most recently installed extension, and Sockitt can’t take it back. Turn that extension off, and Sockitt’s routes apply again on their own.'
                 : 'This machine’s policy fixes the proxy settings; Sockitt can show its routes but cannot apply them.'
             )
           ),
-          hostile
+          taken
             ? el(
                 'div',
                 { class: 'acts' },
@@ -402,19 +405,29 @@ function traceSentence(config: Config, layout: YardLayout, t: YardTrace, host_: 
 
 /* ---------------- the map ---------------- */
 
-let yardHolder: HTMLElement | null = null;
+/** Repaint the map and the trace sentence. Cheap: called on every keystroke in the trace field. */
+let paintYard: () => void = () => undefined;
 
 function yardSection(): { node: HTMLElement; refresh: () => void } {
-  yardHolder = el('div', { class: 'yard' });
-  const wrap = el('div', { class: 'yard-wrap' }, yardHolder);
-  return { node: wrap, refresh: paintYard };
+  const node = el('div', { class: 'yard-wrap' });
+  paintYard = fittedMap(
+    node,
+    'full',
+    (page, tall) => fitPage(host.config(), host.config().activeId, page, overrides, tall),
+    (layout) => {
+      // The trace field runs from the start of the trunk to the ends of the
+      // lines; over a narrow page's map, which starts at the edge, the full width.
+      const band = node.closest<HTMLElement>('.band');
+      band?.style.setProperty('--yard-w', `${layout.width}px`);
+      band?.classList.toggle('narrow', layout.narrow);
+      return drawYard(layout);
+    }
+  );
+  return { node, refresh: () => paintYard() };
 }
 
-/** Repaint the map and the trace sentence. Cheap: called on every keystroke in the trace field. */
-function paintYard(): void {
-  if (!yardHolder || !root?.isConnected) return;
+function drawYard(layout: YardLayout): HTMLElement {
   const config = host.config();
-  const layout = layoutYard(config, config.activeId, FULL, overrides);
   const parsed = parseTrace(traceText);
   let trace: YardTrace | null = null;
   if (parsed && 'url' in parsed) trace = traceYard(config, layout, parsed.url, parsed.host, overrides);
@@ -426,17 +439,26 @@ function paintYard(): void {
   }
 
   const origin = parsed && 'url' in parsed
-    ? { title: parsed.shown, sub: 'the traced URL', mono: true }
+    ? tracedOrigin(layout, parsed.shown)
     : { title: 'All requests', sub: tally ? `${[...tally.values()].reduce((a, b) => a + b, 0)} open tabs` : 'from every tab' };
 
   const drawing = yardSvg({
     layout,
     trace,
     origin,
-    ariaLabel: yardLabel(config, layout, trace),
+    ariaLabel: yardLabel(config, config.activeId, layout, trace),
   });
-  yardHolder.replaceChildren(drawing, termini(config, layout, trace));
+  // A narrower page can fold the last rules together, and the key under the map
+  // names junctions that are on it.
+  const refolded = shownLayout !== null && shownLayout.junctions.length !== layout.junctions.length;
   shownLayout = layout;
+  if (refolded) paintKey();
+  return el('div', { class: 'yard' }, drawing, termini(config, layout, trace));
+}
+
+/** What a traced request's line starts at: its host, or on a narrow page, which has it just above the map, that this is it. */
+function tracedOrigin(layout: YardLayout, shown: string): { title: string; sub?: string; mono?: boolean } {
+  return layout.narrow ? { title: 'Traced URL' } : { title: shown, sub: 'the traced URL', mono: true };
 }
 
 /** The map last drawn, so the key under it explains only what is on it. */
@@ -453,20 +475,28 @@ export function tracedYard(
   temp: SwitchRule[]
 ): HTMLElement {
   host = h;
-  const config = h.config();
-  const layout = layoutYard(config, startId, FULL, temp);
-  const trace = req ? traceYard(config, layout, req.url, req.host, temp) : null;
-  const drawing = yardSvg({
-    layout,
-    trace,
-    origin: req ? { title: req.shown, sub: 'the traced URL', mono: true } : { title: 'All requests', sub: `into ${nameOf(config, startId)}` },
-    ariaLabel: yardLabel(config, layout, trace),
-  });
-  return el('div', { class: 'yard-wrap' }, el('div', { class: 'yard' }, drawing, termini(config, layout, trace, false)));
+  const holder = el('div', { class: 'yard-wrap' });
+  fittedMap(
+    holder,
+    'full',
+    (page, tall) => fitPage(h.config(), startId, page, temp, tall),
+    (layout) => {
+      const config = h.config();
+      const trace = req ? traceYard(config, layout, req.url, req.host, temp) : null;
+      const drawing = yardSvg({
+        layout,
+        trace,
+        origin: req ? tracedOrigin(layout, req.shown) : { title: 'All requests', sub: `into ${nameOf(config, startId)}` },
+        ariaLabel: yardLabel(config, startId, layout, trace),
+      });
+      return el('div', { class: 'yard' }, drawing, termini(config, layout, trace, false));
+    }
+  )();
+  return holder;
 }
 
 /** The map, said in words — for a screen reader, which the drawing gives nothing. */
-function yardLabel(config: Config, layout: YardLayout, trace: YardTrace | null): string {
+function yardLabel(config: Config, startId: string, layout: YardLayout, trace: YardTrace | null): string {
   const parts: string[] = [];
   if (layout.viaAlias) parts.push(`Through the alias ${layout.viaAlias}.`);
   for (const j of layout.junctions) {
@@ -477,17 +507,21 @@ function yardLabel(config: Config, layout: YardLayout, trace: YardTrace | null):
   }
   parts.push(`Everything else goes to ${nameOf(config, layout.defaultTarget)}.`);
   if (trace) parts.push(`The traced URL ends at ${nameOf(config, trace.targetId)}.`);
-  return `Track map of ${nameOf(config, config.activeId)}. ${parts.join(' ')}`;
+  return `Track map of ${nameOf(config, startId)}. ${parts.join(' ')}`;
 }
 
-/** Where each line ends: the destination, its tabs, its test, its exit. */
 /**
+ * Where each line ends: the destination and its exit on the left, its figures
+ * and its test on the right, level with the line.
+ *
  * `live` is the Overview's map of what is routing now: tabs counted per line,
  * and the measured exit. The Inspector draws any profile, active or not, where
  * both would describe some other map's traffic.
  */
 function termini(config: Config, layout: YardLayout, trace: YardTrace | null, live = true): HTMLElement {
-  const list = el('ol', { class: 'termini', ariaLabel: 'Where each line ends' });
+  // The column of Test buttons is kept only on a map with something to test.
+  const testable = layout.tracks.some((t) => profileById(config, t.id)?.kind === 'proxy');
+  const list = el('ol', { class: `termini${testable ? ' has-test' : ''}${layout.narrow ? ' narrow' : ''}`, ariaLabel: 'Where each line ends' });
   list.style.height = `${layout.height}px`;
   const exitTarget = exitRouteTarget(config, layout);
   const alert = host.alert();
@@ -506,43 +540,43 @@ function termini(config: Config, layout: YardLayout, trace: YardTrace | null, li
       taken ? el('span', { class: 'took' }, trace!.ruleIndex !== null ? `takes it, rule ${trace!.ruleIndex + 1}` : trace!.override ? 'takes it, override' : 'takes it') : null
     );
 
-    let sub: Node | string;
-    if (p?.kind === 'proxy') sub = el('span', { class: 'mono' }, `${p.scheme} ${p.host || '(no host)'}:${p.port}`);
+    const address = p?.kind === 'proxy' ? `${SCHEME_LABELS[p.scheme]} ${p.host || '(no host)'}:${p.port}` : '';
+    let sub: Node | string | null;
+    if (address) sub = el('span', { class: 'mono' }, address);
     else if (p?.kind === 'switch') sub = 'Auto switch · decides again';
     else if (p?.kind === 'rulelist') sub = 'Rule list · decides again';
     else if (p?.kind === 'virtual') sub = `Alias for ${nameOf(config, p.targetId)}`;
+    // The built-ins' names say what they are; on a narrow page that is enough.
+    else if (layout.narrow) sub = null;
     else if (t.id === SYSTEM) sub = 'Your OS settings';
     else sub = 'No proxy, your own connection';
 
-    const figs: Array<HTMLElement> = [];
-    const count = tally?.get(t.id);
-    if (live && tally) figs.push(el('span', { class: 'tnum' }, `${count ?? 0} tab${count === 1 ? '' : 's'}`));
-    if (p?.kind === 'proxy') {
-      const result = el('span', { class: 'test-result', dataset: { profile: p.id } });
-      if (testing.has(p.id)) result.textContent = 'Testing…';
-      else if (verdict) {
-        result.classList.add('st', verdict.ok ? 'good' : 'bad');
-        result.textContent = verdict.ok ? `${verdict.ms} ms` : 'Failed';
-        result.title = verdict.ok ? `Tested ${relativeTime(verdict.at)} · exits ${verdict.ip}${verdict.country ? ` · ${verdict.country}` : ''}` : (verdict.error ?? 'Connection failed');
-      }
-      figs.push(result);
+    // What its last test said, or that it is failing now.
+    let result: HTMLElement | null = null;
+    if (p?.kind === 'proxy' && testing.has(p.id)) {
+      result = el('span', { class: 'test-result', dataset: { profile: p.id } }, 'Testing…');
+    } else if (p?.kind === 'proxy' && verdict) {
+      result = el('span', { class: `test-result st ${verdict.ok ? 'good' : 'bad'}`, dataset: { profile: p.id } }, verdict.ok ? `${verdict.ms} ms` : 'Failed');
+      result.title = verdict.ok ? `Tested ${relativeTime(verdict.at)} · exits ${verdict.ip}${verdict.country ? ` · ${verdict.country}` : ''}` : (verdict.error ?? 'Connection failed');
+    } else if (failing) {
+      result = el('span', { class: 'st bad' }, 'Failing');
     }
-    if (failing && !verdict) figs.push(el('span', { class: 'st bad' }, 'Failing'));
-    if (!live) {
-      // Nothing measured belongs on a map of a profile that may not be routing.
-    } else if (exitTarget === t.id && exitInfo && !exitBusy) {
+    const count = tally?.get(t.id);
+    const tabs = live && tally ? el('span', { class: 'term-tabs tnum' }, `${count ?? 0} tab${count === 1 ? '' : 's'}`) : null;
+
+    // Nothing measured belongs on a map of a profile that may not be routing.
+    let exit: HTMLElement | null = null;
+    if (live && exitTarget === t.id && exitInfo && !exitBusy) {
       const src = flagSrc(exitInfo.iso);
-      figs.push(
-        el(
-          'span',
-          { class: 'exit-at', title: `ipconfig.is sees this route exit from ${exitInfo.ip}${exitInfo.country ? `, ${exitInfo.country}` : ''} · ${exitInfo.ms} ms · ${relativeTime(exitAt)}` },
-          'exits ',
-          el('span', { class: 'mono' }, exitInfo.ip),
-          src ? el('img', { class: 'flag', src, alt: exitInfo.country ?? '', width: 16, height: 12 }) : null
-        )
+      exit = el(
+        'p',
+        { class: 'term-sub term-exit', title: `ipconfig.is sees this route exit from ${exitInfo.ip}${exitInfo.country ? `, ${exitInfo.country}` : ''} · ${exitInfo.ms} ms · ${relativeTime(exitAt)}` },
+        'Exits at ',
+        el('span', { class: 'mono' }, ...addressParts(exitInfo.ip)),
+        src ? el('img', { class: 'flag', src, alt: exitInfo.country ?? '', width: 16, height: 12 }) : null
       );
-    } else if (exitTarget === t.id && exitBusy) {
-      figs.push(el('span', { class: 'exit-at muted' }, 'measuring exit…'));
+    } else if (live && exitTarget === t.id && exitBusy) {
+      exit = el('p', { class: 'term-sub term-exit' }, 'Measuring its exit…');
     }
 
     const action =
@@ -553,19 +587,24 @@ function termini(config: Config, layout: YardLayout, trace: YardTrace | null, li
               class: 'btn sm test-btn',
               type: 'button',
               dataset: { profile: p.id },
-              disabled: !config.settings.exitIpCheck || testing.has(p.id),
+              disabled: !config.settings.exitIpCheck,
+              ariaDisabled: testing.has(p.id) ? 'true' : null,
               title: config.settings.exitIpCheck ? `Route one request through ${p.name} to ipconfig.is` : 'Turn on IP address lookups to test connections',
               onclick: () => void requestTest(p),
             },
             'Test'
           )
-        : el('span');
+        : null;
 
     const li = el(
       'li',
-      { class: `term${failing ? ' failing' : ''}${trace && !taken ? ' faded' : ''}` },
+      { class: `term${failing ? ' failing' : ''}${trace && !taken ? ' faded' : ''}`, dataset: { end: t.id } },
       stop,
-      el('div', { class: 'term-body' }, name, el('p', { class: 'term-sub' }, sub), figs.length ? el('p', { class: 'term-fig' }, ...figs) : null),
+      name,
+      sub ? el('p', { class: 'term-sub', title: address }, sub) : null,
+      exit,
+      result ? el('p', { class: 'term-res' }, result) : null,
+      tabs,
       action
     );
     li.style.top = `${t.y}px`;
@@ -574,11 +613,18 @@ function termini(config: Config, layout: YardLayout, trace: YardTrace | null, li
   return list;
 }
 
+/** An address that breaks after its colons, if a long IPv6 one has to break at all. */
+function addressParts(ip: string): Node[] {
+  return ip.split(/(?<=:)/).flatMap((part, i) => (i ? [el('wbr'), document.createTextNode(part)] : [document.createTextNode(part)]));
+}
+
 /** The map destination ipconfig.is itself is routed to — where the measured exit belongs. */
 function exitRouteTarget(config: Config, layout: YardLayout): string | null {
   const u = new URL(EXIT_IP_URL);
   return traceYard(config, layout, pacRequestUrl(u.href), u.hostname, overrides).targetId;
 }
+
+let paintKey: () => void = () => undefined;
 
 /** The key under the map, and the one control the map itself cannot hold. */
 function keySection(): { node: HTMLElement; refresh: () => void } {
@@ -640,6 +686,7 @@ function keySection(): { node: HTMLElement; refresh: () => void } {
     if (tail.length) kept.push(el('span', { class: 'yard-key-acts' }, ...tail));
     node.replaceChildren(...kept);
   };
+  paintKey = refresh;
   return { node, refresh };
 }
 
@@ -656,6 +703,9 @@ function attentionSection(): { node: HTMLElement; refresh: () => void } {
     const asks = host.asks().filter((a) => a.id !== 'auth');
     const rows = [...asks.map(askRow), ...report.issues.map(issueRow)];
     const count = asks.length + report.issues.length;
+    // The callouts at the top of the page are not repeated here, but this list
+    // must not deny them.
+    const alerted = host.alert() !== null || controlLevel === 'controlled_by_other_extensions';
     rows.push(
       el(
         'li',
@@ -664,8 +714,8 @@ function attentionSection(): { node: HTMLElement; refresh: () => void } {
         el(
           'div',
           {},
-          el('h3', {}, count ? 'Everything else checks out' : 'Nothing needs attention'),
-          el('p', {}, 'Every profile compiles, every rule can run, and every list is current.')
+          el('h3', {}, count ? 'Everything else checks out' : alerted ? 'Nothing else needs attention' : 'Nothing needs attention'),
+          el('p', {}, count ? 'No other profile, rule or list has a problem.' : 'Every profile compiles, every rule can run, and every list is current.')
         )
       )
     );
@@ -737,10 +787,10 @@ function sessionSection(): { node: HTMLElement; refresh: () => void } {
       const said: string[] = [];
       history.forEach((entry, i) => {
         const until = history[i + 1]?.at ?? now;
-        const seg = paintRoute(el('i', { title: `${nameOf(config, entry.id)} - ${hm(entry.at)} to ${i === history.length - 1 ? 'now' : hm(until)}` }), colourOf(config, entry.id));
+        const seg = paintRoute(el('i', { title: `${nameOf(config, entry.id)} - ${clock(entry.at)} to ${i === history.length - 1 ? 'now' : clock(until)}` }), colourOf(config, entry.id));
         seg.style.flex = String(Math.max(until - entry.at, span / 200));
         bar.append(seg);
-        said.push(`${nameOf(config, entry.id)} from ${hm(entry.at)}`);
+        said.push(`${nameOf(config, entry.id)} from ${clock(entry.at)}`);
       });
       bar.setAttribute('aria-label', `${said.join(', ')}, until now`);
       const shown = history.slice(-6);
@@ -752,7 +802,7 @@ function sessionSection(): { node: HTMLElement; refresh: () => void } {
           el(
             'li',
             {},
-            el('span', { class: 'mono' }, hm(entry.at)),
+            el('span', { class: 'mono' }, clock(entry.at)),
             paintRoute(el('span', { class: `key${entry.id === SYSTEM ? ' system' : ''}` }), colourOf(config, entry.id)),
             el('span', { class: 'sw-name' }, nameOf(config, entry.id)),
             i === shown.length - 1 ? el('span', { class: 'meta' }, 'now') : el('span')
@@ -770,7 +820,7 @@ function sessionSection(): { node: HTMLElement; refresh: () => void } {
     const sync = !config.settings.syncEnabled
       ? 'sync off'
       : syncBytes >= 0
-        ? `sync on, ${(syncBytes / 1024).toFixed(1)} of 100 KB used`
+        ? `sync on, ${(syncBytes / 1024).toFixed(1)} of 100\u00a0KB used`
         : syncBytes === -1
           ? 'sync on'
           : 'sync on, size unavailable';
@@ -790,13 +840,10 @@ function sessionSection(): { node: HTMLElement; refresh: () => void } {
   return { node, refresh };
 }
 
-function hm(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 /* ---------------- connection tests ---------------- */
 
 async function requestTest(profile: ProxyProfile): Promise<void> {
+  if (testing.has(profile.id)) return;
   const config = host.config();
   if (!config.settings.exitIpCheck) {
     toast('Turn on IP address lookups in Settings to test');

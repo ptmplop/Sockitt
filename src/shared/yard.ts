@@ -23,57 +23,116 @@ import { Config, DIRECT, Profile, RuleType, SYSTEM, SwitchRule, profileById } fr
  * sits LOWER. A branch from junction i then never has to pass a track whose
  * first junction comes after i, which is what keeps the common case — rules
  * grouped by destination — free of crossings. Interleaved rules (A, B, A) can
- * still cross a higher track; the view draws a casing under every diagonal so
- * a crossing reads as passing over, never as a join.
+ * still cross a higher track; crossings() says where, and the view cases those
+ * points so that a crossing reads as passing over, never as a join.
  */
 
 export interface YardGeometry {
   /** Where the trunk runs. Room above it for the junction labels. */
   trunkY: number;
-  /** Centre of the first junction. The origin label and start bar sit left of it. */
+  /** The same on a map with no junctions, which has no labels to make room for. */
+  bareY: number;
+  /** Where the start bar ends and the trunk begins. The origin label sits left of it. */
+  startX: number;
+  /** Centre of the first junction, and the closest to the start a tight fit may bring it. */
   firstX: number;
-  /** Between junction centres. */
+  minFirstX: number;
+  /** Between junction centres, and the closest a tight fit may bring them. */
   spacing: number;
-  /** Between tracks. */
+  minSpacing: number;
+  /** Between tracks, and the closest a tight fit may bring them. */
   trackGap: number;
+  minTrackGap: number;
   /** Corner radius of a branch's two turns. */
   radius: number;
   /** The narrowest the drawing may be. */
   minWidth: number;
-  /** Horizontal run every track keeps after its last merge. */
+  /** Horizontal run every track keeps after its last merge, and the least of it. */
   tail: number;
-  /** At most this many junctions; past it the rest fold into the last. */
+  minTail: number;
+  /** At most this many junctions, past which the rest fold into the last, and the fewest a tight fit may fold to. */
   maxJunctions: number;
+  minJunctions: number;
+  /** What the lines' ends take at the right of the drawing, and the least they can do with. */
+  ends: number;
+  minEnds: number;
+  /** An editor's map: numbers only, with the names at the lines' ends drawn in. */
+  compact: boolean;
+  /** The origin label stands under the start of the trunk, not left of it. */
+  narrow: boolean;
 }
 
 /** The Overview's full map, with labels over each junction. */
 export const FULL: YardGeometry = {
   trunkY: 56,
+  bareY: 40,
+  startX: 119,
   firstX: 200,
+  minFirstX: 175,
   spacing: 120,
-  trackGap: 104,
+  minSpacing: 96,
+  trackGap: 92,
+  minTrackGap: 80,
   radius: 18,
   minWidth: 760,
   tail: 64,
+  minTail: 24,
   maxJunctions: 6,
+  minJunctions: 6,
+  ends: 264,
+  minEnds: 264,
+  compact: false,
+  narrow: false,
 };
 
-/** An editor's compact map: numbers only, the table beside it carries the text. */
+/**
+ * The full map on a page too narrow for that. The origin label gives up its
+ * column and stands under the start of the trunk, where the drawing is empty,
+ * and the lines' ends close up with the lines.
+ */
+export const NARROW: YardGeometry = {
+  ...FULL,
+  startX: 5,
+  firstX: 86,
+  minFirstX: 54,
+  minTrackGap: 72,
+  tail: 40,
+  minTail: 16,
+  minJunctions: 1,
+  minEnds: 200,
+  narrow: true,
+};
+
+/**
+ * An editor's compact map: numbers only, the table beside it carries the text.
+ * Its start bar stands at the drawing's left edge, under the editor's title.
+ */
 export const COMPACT: YardGeometry = {
   trunkY: 32,
-  firstX: 120,
+  bareY: 32,
+  startX: 5,
+  firstX: 86,
+  minFirstX: 70,
   spacing: 100,
-  trackGap: 74,
+  minSpacing: 52,
+  trackGap: 68,
+  minTrackGap: 56,
   radius: 14,
-  minWidth: 716,
+  minWidth: 710,
   tail: 56,
+  minTail: 32,
   maxJunctions: 6,
+  minJunctions: 3,
+  ends: 170,
+  minEnds: 170,
+  compact: true,
+  narrow: false,
 };
 
-/** Where the start bar ends and the trunk begins. */
-export function startX(g: YardGeometry): number {
-  return g.firstX - 81;
-}
+/** Between the end of one line and the end of the next, at the least. */
+const ENDS_GAP = 8;
+/** From the trunk down to the foot of an origin label that stands under it. */
+const ORIGIN_FOOT = 58;
 
 export type YardKind = 'switch' | 'proxy' | 'rulelist' | 'direct' | 'system';
 
@@ -119,7 +178,7 @@ export interface YardBranch {
   targetId: string;
   /** Junction to merge point, as an SVG path. */
   d: string;
-  /** The straight 45° run, for the casing drawn under it: x1, y1, x2, y2. */
+  /** The straight 45° run between the two turns: x1, y1, x2, y2. */
   diagonal: [number, number, number, number];
   /** Where the branch lands on its track. */
   mergeX: number;
@@ -133,6 +192,9 @@ export interface YardLayout {
   viaAlias: string | null;
   width: number;
   height: number;
+  /** Drawn with an editor's geometry, or a narrow page's — see YardGeometry. */
+  compact: boolean;
+  narrow: boolean;
   trunkY: number;
   startX: number;
   /** The trunk is ink up to here (requests not yet decided); past it, the default's line. */
@@ -145,12 +207,13 @@ export interface YardLayout {
   branches: YardBranch[];
 }
 
+/** What each kind of rule is called, on the maps, in the rules table and in a sentence. */
 export const RULE_LABEL: Record<RuleType, string> = {
   hostWildcard: 'Host wildcard',
   hostRegex: 'Host regex',
   urlWildcard: 'URL wildcard',
   urlRegex: 'URL regex',
-  ipCidr: 'IP range',
+  ipCidr: 'IP / CIDR',
   keyword: 'URL keyword',
   hostLevels: 'Host levels',
   weekday: 'Weekday',
@@ -163,9 +226,14 @@ export function colourOf(config: Config, id: string): string {
   return profileById(config, id)?.color ?? BUILTIN_FILL;
 }
 
-/** Mono at 12.5px advances 7.5px a glyph; shorten from the middle to fit `px`. */
+/** IBM Plex Mono's advance at 12px, the size every label on a map is set in. */
+const GLYPH = 7.2;
+/** Clear space between one junction's label and the next. */
+const LABEL_GAP = 8;
+
+/** Shorten a mono label from the middle to fit `px`. */
 export function fitPattern(text: string, px: number): string {
-  const max = Math.max(4, Math.floor(px / 7.5));
+  const max = Math.max(4, Math.floor(px / GLYPH));
   if (text.length <= max) return text;
   const keep = max - 1;
   const head = Math.ceil(keep / 2);
@@ -181,7 +249,7 @@ export function fitList(items: string[], px: number): string {
   const all = items.join(', ');
   if (fitPattern(all, px) === all) return all;
   const more = ` +${items.length - 1}`;
-  return fitPattern(items[0] ?? '', px - more.length * 7.5) + more;
+  return fitPattern(items[0] ?? '', px - more.length * GLYPH) + more;
 }
 
 /**
@@ -261,7 +329,7 @@ function seedsFor(
         shape: 'wide',
         label: `${shown + 1}-${rules.length}`,
         off: enabled.length === 0,
-        caption: `${rest.length} more rules`,
+        caption: shown ? `${rest.length} more rules` : `${rest.length} rules`,
         fullText: rest.map((r) => r.pattern).join(', '),
         items: rest.map((r) => r.pattern),
         targets: distinct(enabled.map((r) => r.targetId)),
@@ -301,17 +369,19 @@ function seedsFor(
 /**
  * Lay out the map for `profileId` (an alias is followed to what it points at).
  * `overrides` are the per-site overrides in force on that profile — they are
- * tried before every rule, so they get the first junction.
+ * tried before every rule, so they get the first junction. `tall` is the height
+ * each line's end was drawn at, by destination, when the page has drawn them.
  */
 export function layoutYard(
   config: Config,
   profileId: string,
   g: YardGeometry = FULL,
-  overrides: SwitchRule[] = []
+  overrides: SwitchRule[] = [],
+  tall?: ReadonlyMap<string, number>
 ): YardLayout {
   const { id, via } = resolveAlias(config, profileId);
   const profile = profileById(config, id);
-  const sx = startX(g);
+  const sx = g.startX;
 
   let kind: YardKind;
   let defaultTarget: string;
@@ -337,27 +407,41 @@ export function layoutYard(
 
   const seeds = profile && profile.kind !== 'virtual' ? seedsFor(profile, defaultTarget, overrides, g) : [];
 
+  // An end is centred on its line, so it reaches half its height each way.
+  const reach = (target: string): number => Math.ceil((tall?.get(target) ?? 0) / 2);
+  const trunkY = Math.max(seeds.length ? g.trunkY : g.bareY, reach(defaultTarget));
+
   // Junction centres. A wide (folded) box takes a little more room after it.
   const junctions: YardJunction[] = [];
   let x = g.firstX;
   for (const seed of seeds) {
     const half = seed.shape === 'wide' ? Math.max(22, 6 + seed.label.length * 4) : seed.shape === 'diamond' ? 10 : 11;
     if (seed.shape === 'wide') x += half - 11;
+    // Standing further from its neighbour, a wide box has that much more room each side.
+    const room = g.spacing - LABEL_GAP + (seed.shape === 'wide' ? 2 * (half - 11) : 0);
     junctions.push({
       ...seed,
       x,
       half,
-      text: seed.items && seed.items.length > 1 ? fitList(seed.items, g.spacing - 14) : fitPattern(seed.fullText, g.spacing - 14),
+      text: seed.items && seed.items.length > 1 ? fitList(seed.items, room) : fitPattern(seed.fullText, room),
     });
     x += g.spacing + (seed.shape === 'wide' ? half - 11 : 0);
   }
 
-  // Tracks below the trunk: the destination first reached by the EARLIEST
-  // junction goes lowest (see the note at the top).
-  const firstAt = new Map<string, number>();
-  junctions.forEach((j, i) => j.targets.forEach((t) => firstAt.has(t) || firstAt.set(t, i)));
-  const below = [...firstAt.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
-  const yOf = new Map<string, number>(below.map((t, k) => [t, g.trunkY + (k + 1) * g.trackGap]));
+  // Tracks below the trunk: the destination the EARLIEST rule reaches goes
+  // lowest (see the note at the top). A folded junction names its targets in the
+  // order of its rules, so folding moves no line.
+  const below = [...new Set(junctions.flatMap((j) => j.targets))].reverse();
+  // As far apart as the geometry asks, or as their ends need: a name that wraps
+  // or a test's result under it must not run into the next line's name.
+  const yOf = new Map<string, number>();
+  let foot = trunkY;
+  let over = defaultTarget;
+  for (const t of below) {
+    foot += Math.max(g.trackGap, reach(over) + reach(t) + ENDS_GAP);
+    yOf.set(t, foot);
+    over = t;
+  }
 
   // Branches, junction by junction.
   const r = g.radius;
@@ -369,16 +453,16 @@ export function layoutYard(
     for (const t of j.targets) {
       const y = yOf.get(t)!;
       const x0 = j.x + j.half + 1;
-      const x3 = x0 + (y - g.trunkY) + (2 * kr - 2 * mr); // 45°: the diagonal's run equals its fall
+      const x3 = x0 + (y - trunkY) + (2 * kr - 2 * mr); // 45°: the diagonal's run equals its fall
       const d1x = x0 + kr;
-      const d1y = g.trunkY + mr;
+      const d1y = trunkY + mr;
       const d2x = x3 - kr;
       const d2y = y - mr;
       const f = (n: number): string => (Math.round(n * 100) / 100).toString();
       branches.push({
         junctionKey: j.key,
         targetId: t,
-        d: `M${f(j.x)} ${g.trunkY} H${f(x0)} A${r} ${r} 0 0 1 ${f(d1x)} ${f(d1y)} L${f(d2x)} ${f(d2y)} A${r} ${r} 0 0 0 ${f(x3)} ${y}`,
+        d: `M${f(j.x)} ${trunkY} H${f(x0)} A${r} ${r} 0 0 1 ${f(d1x)} ${f(d1y)} L${f(d2x)} ${f(d2y)} A${r} ${r} 0 0 0 ${f(x3)} ${y}`,
         diagonal: [d1x, d1y, d2x, d2y],
         mergeX: x3,
       });
@@ -389,7 +473,7 @@ export function layoutYard(
   const lastJ = junctions.length ? junctions[junctions.length - 1]! : null;
   const maxMerge = branches.reduce((m, b) => Math.max(m, b.mergeX), 0);
   const width = Math.ceil(Math.max(g.minWidth, lastJ ? lastJ.x + lastJ.half + 64 : 0, maxMerge + g.tail));
-  const height = g.trunkY + below.length * g.trackGap + (g === COMPACT ? 24 : 36);
+  const height = Math.max(foot + Math.max(g.compact ? 24 : 36, reach(over)), g.narrow ? trunkY + ORIGIN_FOOT : 0);
 
   // The trunk stays ink while requests can still be decided, and the default
   // line leaves the last junction where its branches do — a switch, not a
@@ -402,7 +486,7 @@ export function layoutYard(
   const tracks: YardTrack[] = [
     {
       id: defaultTarget,
-      y: g.trunkY,
+      y: trunkY,
       startX: trunkEnd,
       colour: colourOf(config, defaultTarget),
       dashed: defaultTarget === SYSTEM,
@@ -424,7 +508,9 @@ export function layoutYard(
     viaAlias: via,
     width,
     height,
-    trunkY: g.trunkY,
+    compact: g.compact,
+    narrow: g.narrow,
+    trunkY,
     startX: sx,
     trunkEnd,
     defaultTarget,
@@ -434,16 +520,87 @@ export function layoutYard(
   };
 }
 
-/** A branch's diagonal crosses a track it does not belong to — the view cases it. */
-export function crossings(layout: YardLayout): Array<{ branch: YardBranch; track: YardTrack }> {
-  const out: Array<{ branch: YardBranch; track: YardTrack }> = [];
+/**
+ * The same map on a page `page` wide, the lines' ends included.
+ *
+ * A drawing wider than its page pushes the names at the lines' ends past the
+ * edge, and where a request goes is the one thing the map is for. So it gives
+ * way in the order that costs least: everything closes up, and only then do the
+ * last rules fold into one junction, down to the geometry's fewest, the pin
+ * included. Past that it scrolls.
+ */
+export function fitYard(
+  config: Config,
+  profileId: string,
+  g: YardGeometry,
+  page: number,
+  overrides: SwitchRule[] = [],
+  tall?: ReadonlyMap<string, number>
+): YardLayout {
+  const mix = (from: number, to: number, t: number): number => Math.round(from + (to - from) * t);
+  // Only a switch has rules to fold; everything else has one junction at most.
+  const folds = profileById(config, resolveAlias(config, profileId).id)?.kind === 'switch';
+  const fewest = folds ? Math.max(1, g.minJunctions - (overrides.some((r) => r.enabled) ? 1 : 0)) : g.maxJunctions;
+  let layout!: YardLayout;
+  for (let maxJunctions = g.maxJunctions; maxJunctions >= fewest; maxJunctions--) {
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      const room = page - mix(g.ends, g.minEnds, t);
+      layout = layoutYard(
+        config,
+        profileId,
+        {
+          ...g,
+          // An editor's lines always end where its names begin; the full map
+          // keeps the width it likes when the page has it.
+          minWidth: g.compact ? room : Math.min(g.minWidth, room),
+          maxJunctions,
+          firstX: mix(g.firstX, g.minFirstX, t),
+          spacing: mix(g.spacing, g.minSpacing, t),
+          trackGap: mix(g.trackGap, g.minTrackGap, t),
+          tail: mix(g.tail, g.minTail, t),
+        },
+        overrides,
+        tall
+      );
+      if (layout.width <= room) return layout;
+    }
+  }
+  return layout;
+}
+
+/**
+ * The full map for a page `page` wide. One too narrow for every junction it
+ * would draw first gives up the origin label's column (NARROW); rules fold only
+ * when that is not enough either.
+ */
+export function fitPage(
+  config: Config,
+  profileId: string,
+  page: number,
+  overrides: SwitchRule[] = [],
+  tall?: ReadonlyMap<string, number>
+): YardLayout {
+  const full = fitYard(config, profileId, FULL, page, overrides, tall);
+  return full.width + FULL.ends <= page ? full : fitYard(config, profileId, NARROW, page, overrides, tall);
+}
+
+export interface YardCrossing {
+  branch: YardBranch;
+  track: YardTrack;
+  /** Where on the crossed track. */
+  x: number;
+}
+
+/** A branch's diagonal crosses a track it does not belong to — the view cases it there. */
+export function crossings(layout: YardLayout): YardCrossing[] {
+  const out: YardCrossing[] = [];
   for (const b of layout.branches) {
     const [x1, y1, x2, y2] = b.diagonal;
     for (const t of layout.tracks) {
       if (t.id === b.targetId || t.isDefault) continue;
       if (t.y <= y1 || t.y >= y2) continue;
       const xAt = x1 + ((t.y - y1) * (x2 - x1)) / (y2 - y1);
-      if (xAt > t.startX) out.push({ branch: b, track: t });
+      if (xAt > t.startX) out.push({ branch: b, track: t, x: xAt });
     }
   }
   return out;

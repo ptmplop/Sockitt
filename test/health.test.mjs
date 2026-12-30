@@ -219,6 +219,16 @@ test('a list overdue by more than twice its interval is stale', () => {
   assert.ok(ids(lib.auditConfig(config([proxy(), old]), CTX)).includes('list-stale:rl'));
 });
 
+test('a stale list says how long ago in whole hours or days, never "0 days"', () => {
+  const said = (hours, every) =>
+    lib
+      .auditConfig(config([proxy(), list({ updateIntervalH: every, lastUpdated: NOW - hours * 3_600_000 })]), CTX)
+      .issues.find((i) => i.id === 'list-stale:rl')
+      .detail.split(';');
+  assert.deepEqual(said(5, 1), ['Last fetched 5 hours ago', ' it is set to update every hour.']);
+  assert.deepEqual(said(72, 24), ['Last fetched 3 days ago', ' it is set to update every 24 hours.']);
+});
+
 test('auto-update off means staleness is not a finding', () => {
   const manual = list({ updateIntervalH: 0, lastUpdated: NOW - 90 * 24 * 3_600_000 });
   assert.ok(!ids(lib.auditConfig(config([proxy(), manual]), CTX)).includes('list-stale:rl'));

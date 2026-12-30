@@ -3,8 +3,18 @@
    site, the switcher, a footer. Everything but the switcher holds its height;
    the switcher takes what is left and is the only thing that scrolls.
 
+   Three edges run the whole way down: 16 (the host, the labels, the row
+   numbers), 76 (patterns, the profile names) and 384 (every last thing on a
+   line — a button, a tick, a ×). Fills reach 8px past them, contents never do.
+
    theme.css carries the tokens and the shared parts (buttons, fields, keys,
    the strip). This file only places them. */
+
+:root {
+  /* one height for every control in here, words or icon, big idea or small */
+  --ctl: 32px;
+  --ctl-sm: 32px;
+}
 
 html,
 body {
@@ -17,11 +27,16 @@ body {
    bubble to the screen, so a short one (a 768px laptop at 125%) is under
    600px tall — and with the root clipped too, the footer and the end of the
    list would be cut off with no way to reach them. */
-body { overflow: hidden; font-size: 13.5px; }
+body { overflow: hidden; font-size: 13px; line-height: 20px; }
 #app { height: 100%; display: flex; flex-direction: column; }
 #app > * { flex: none; }
 #app > .sw { flex: 1 1 auto; min-height: 0; }
 :where(.pop-top, .here, .site, .sw, .pop-foot) p { margin: 0; }
+/* 13px in a 32px control centres by itself; the pixel theme.css adds on top is
+   for 14px in 34. */
+.input,
+select.input { padding-top: 0; font-size: 13px; line-height: 20px; }
+.input.mono { font-size: 12px; }
 
 /* ---- header ---- */
 .pop-top {
@@ -29,10 +44,10 @@ body { overflow: hidden; font-size: 13.5px; }
   align-items: center;
   gap: 8px;
   height: 48px;
-  padding: 0 10px 0 16px;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--rule);
 }
-.pop-top .brand { font-size: 15.5px; }
+.pop-top .brand { gap: 8px; margin-left: -3px; font-size: 16px; line-height: 24px; }
 .pop-top .mark { width: 22px; height: 22px; }
 .pop-top .grow { flex: 1; }
 .pop-top .cog .ic { margin: 0; }
@@ -43,8 +58,7 @@ body { overflow: hidden; font-size: 13.5px; }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: 6px;
-  font-size: 12.5px;
+  margin: 2px 0 0 6px;
   font-weight: 550;
   color: var(--ink-3);
   text-transform: capitalize;
@@ -64,33 +78,34 @@ body { overflow: hidden; font-size: 13.5px; }
 .alert.one {
   display: flex;
   align-items: center;
-  gap: 9px;
-  width: calc(100% - 24px);
+  gap: 8px;
+  width: calc(100% - 16px);
   height: 38px;
-  margin: 10px 12px 0;
-  padding: 0 10px 0 12px;
+  margin: 8px 8px 0;
+  padding: 0 7px;
   border-radius: var(--radius);
   border: 1px solid var(--bad-edge);
   background: var(--bad-tint);
   color: var(--ink-2);
-  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
 .alert.one:hover { border-color: var(--bad); }
+.alert.one:active { background: var(--bad-edge); }
 .alert.one > .ic:first-child { color: var(--bad); }
-.alert.one > .ic:last-child { color: var(--ink-3); transform: rotate(-90deg); }
+.alert.one > .ic:last-child { margin-right: -4px; color: var(--ink-3); transform: rotate(-90deg); }
 .alert.one b { font-weight: 600; color: var(--ink); }
 .alert-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- this tab ---- */
-.here { padding: 14px 16px 16px; border-bottom: 1px solid var(--rule); }
+.here { padding: 14px 16px; border-bottom: 1px solid var(--rule); }
 .here-host { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .here-host .h {
   min-width: 0;
   font-family: var(--mono);
   font-stretch: 100%;
   font-size: 16px;
+  line-height: 24px; /* at every size below too: a long host moves nothing */
   font-weight: 600;
   letter-spacing: -0.005em;
   overflow: hidden;
@@ -106,15 +121,14 @@ body { overflow: hidden; font-size: 13.5px; }
 }
 .here-host .h.long { font-size: 14px; }
 .here-host .h.longer { font-size: 13px; }
-.here-host .h.none { color: var(--ink-3); }
+.here-host .h.none { direction: ltr; font-family: var(--font); font-weight: 650; }
 .here-host .t-label { flex: none; }
 /* "Loading": the host is a navigation still in flight, not the page on screen. */
-.here-state { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); cursor: default; align-self: center; }
+.here-state { display: inline-flex; align-items: baseline; gap: 5px; color: var(--ink-2); cursor: default; }
+.here-state .ic { align-self: center; }
 .here .strip { margin-top: 12px; }
 .here-why {
-  margin-top: 2px;
-  font-size: 13px;
-  line-height: 1.45;
+  margin-top: 4px;
   color: var(--ink-2);
   /* Two lines at most: a long pattern in a long-named profile must not push
      the controls down. The tooltip carries the whole sentence. */
@@ -125,67 +139,92 @@ body { overflow: hidden; font-size: 13.5px; }
   overflow-wrap: anywhere;
 }
 .here .strip.flat + .here-why { margin-top: 8px; }
-.here-host + .here-why { margin-top: 6px; }
-.here-why .mono { font-size: 12.5px; }
+.here-host + .here-why { margin-top: 2px; }
+.here-why .mono { font-size: 12px; }
 
 /* Where this tab exits. One row at a FIXED height in every phase: the reading
    lands a second or two after the popup opens, and a row that grew then would
    move everything below it under the user's cursor. */
-.here-exit { height: 20px; margin-top: 8px; }
+.here-exit { height: 20px; margin-top: 6px; }
 .exit-line {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 7px;
   height: 20px;
   max-width: 100%;
-  font-size: 12.5px;
   color: var(--ink-3);
   overflow: hidden;
   white-space: nowrap;
 }
 .exit-line .exit-lead,
 .exit-line .exit-ms { flex: none; }
-.exit-line .exit-ip { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-size: 12.5px; }
-.exit-line .flag { width: 18px; height: 13px; vertical-align: 0; }
+.exit-line .exit-ms { margin-left: -3px; }
+.exit-line .exit-ip { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-size: 12px; }
+.exit-line .flag { align-self: center; width: 18px; height: 13px; }
 /* A superseded reading while a fresh one comes: quieter ink, never opacity
    (the address has to stay readable). */
 .exit-line.dim .exit-ip { color: var(--ink-3); }
 .exit-line.dim .flag { opacity: 0.6; }
-.exit-line .exit-enable { font-size: 12.5px; font-weight: 550; }
+.exit-line .exit-enable { font-weight: 550; }
 
-/* ---- for this site: label column + control ---- */
+/* ---- for this site ----
+   Every row is the same four columns — label, what it covers, its route, its
+   action — so a rule and an override line up, and one turning into the other
+   (Set, End, paused) changes the words in a column and moves nothing, but for
+   a long pattern, which is shown whole once it is no longer in a field. */
 .site {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 16px 12px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--rule);
 }
 .site-line {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
+  grid-template-columns: 52px minmax(0, 1fr) 152px 46px;
+  gap: 4px 8px;
+  align-items: baseline;
+  align-content: center;
   min-height: 32px;
 }
-.site-line > .t-label { font-stretch: 96%; white-space: nowrap; }
-.site-ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.site-ctl > :only-child { flex: 1 1 auto; }
-.site-line .input { min-height: 32px; height: 32px; padding: 0 10px; font-size: 13px; }
-.site-line select.input { padding-right: 30px; background-position: right 9px center; text-overflow: ellipsis; }
-.site-line > .btn { min-height: 32px; height: 32px; }
-.site-line > .btn.sm { padding: 0 11px; font-size: 13px; }
-.site-line > .btn.icon { width: 28px; min-height: 28px; height: 28px; }
-.site-line > .btn.ov-end { min-height: 28px; height: 28px; }
+/* A longer action ("Add rule", "Set & reload") takes the room it needs, and the
+   route or the pattern spans what is left. */
+.site-line.wide { grid-template-columns: 52px minmax(0, 1fr) auto; }
+.site-line > .t-label { white-space: nowrap; }
+.site-line > .btn { width: 100%; padding: 0; }
+.site-line.wide > .btn { width: auto; padding: 0 11px; }
+/* The glyph ends at the column's edge, its hover face past it. */
+.site-line > .btn.icon,
+.site-line.wide > .btn.icon { justify-self: end; align-self: center; width: 32px; margin-right: -11px; padding: 0; }
+.site-line select.input { padding-right: 28px; background-position: right 8px center; text-overflow: ellipsis; }
 
-/* The rule's pattern: a quiet field — it reads as text until it is pointed at. */
+/* While an override or a bypass stands, a pattern is said, not edited, and is
+   worth its whole width: both rows then share one grid, whose second column
+   grows with the longer pattern and gives way to the route's name after twenty
+   characters. A short one leaves every column where it was. */
+.site:has(> .set) {
+  display: grid;
+  grid-template-columns: 52px fit-content(150px) minmax(0, 1fr) 46px;
+  grid-auto-rows: minmax(32px, auto);
+  align-items: center;
+}
+.site:has(> .set) > * { grid-column: 1 / -1; }
+.site:has(> .set) > .site-line { display: contents; }
+.site:has(> .set) .site-what { min-width: 94px; }
+
+/* What a row covers: a pattern, "Until restart", "Default route". */
+.site-what { min-width: 0; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-what.mono { font-size: 12px; }
+.site-line.set .site-what { color: var(--ink); }
+
+/* The rule's pattern: a quiet field — it reads as text until it is pointed at,
+   its edge drawn outside the text so the text keeps the column. */
 .site-line .qf {
-  flex: 1 1 0;
-  min-width: 64px;
+  width: calc(100% + 7px);
+  margin-left: -7px;
   padding: 0 6px;
   border-color: transparent;
   background: transparent;
-  font-size: 12.5px;
   text-overflow: ellipsis;
 }
 .site-line .qf:hover { border-color: var(--field); background: var(--paper); }
@@ -194,68 +233,52 @@ body { overflow: hidden; font-size: 13.5px; }
 .site-line .qf:focus { border-color: var(--ink); background: var(--paper); }
 .site-line .qf.invalid { border-color: var(--bad); }
 
-/* A route picker with its line key inside. */
-.via { position: relative; display: flex; align-items: center; min-width: 0; flex: 0 1 158px; }
-.via > select { width: 100%; }
-.via > .key { position: absolute; left: 10px; pointer-events: none; }
-.site-line .via.keyed > select { padding-left: 34px; }
-.site-ctl > .via:only-child { flex: 1 1 auto; }
+/* A route picker with its line key inside; and the same key and name with no
+   picker round them, at the same place in the column. */
+.via { position: relative; display: block; min-width: 0; }
+.via > select { display: block; width: 100%; }
+.via > .key { position: absolute; left: 11px; top: 14px; pointer-events: none; }
+.site-line .via.keyed > select { padding-left: 33px; }
+.via:not(.keyed) > select { color: var(--ink-3); } /* nothing chosen yet */
+.via option { color: var(--ink); }
+.rv { display: flex; align-items: baseline; gap: 7px; min-width: 0; padding-left: 11px; color: var(--ink-2); }
+.rv .key { align-self: center; }
+.rv .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-line.set .rv { color: var(--ink); font-weight: 600; }
 
-/* What an entry would match, before there is one: inline beside a lone
-   button, or as a caption under the rule row's picker. */
-.site-pat {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-left: 6px;
-  font-size: 12.5px;
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.site-cap {
-  grid-column: 2 / -1;
-  margin-top: -4px;
-  padding-left: 2px;
-  font-size: 12.5px;
-  line-height: 1.3;
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* "paused": the rule an override has set aside. Still readable — it is what
+   comes back — and nothing on its row is a control. */
+.site-state { justify-self: end; color: var(--ink-3); }
+
+/* What a new rule would match, under the picker that would make it. */
+.site-cap { grid-column: 2 / -1; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .site-cap .mono { font-size: 12px; color: var(--ink-2); }
 
-/* The override in force, or a bypass entry: "*.github.com → ▬ Home VPS". */
-.ov-chip { display: flex; align-items: center; gap: 8px; min-width: 0; height: 32px; font-size: 13.5px; }
-.ov-chip .mono { flex: 0 1 auto; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-chip .ic { color: var(--ink-3); }
-.ov-chip b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* The rule an override has set aside: still readable — it is what comes back. */
-.site-held { grid-column: 2 / -1; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
-.site-held .mono { font-size: 12px; }
-
-.site-note { font-size: 13px; line-height: 1.45; color: var(--ink-2); }
-.site-one { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.site-one > .btn { flex: none; }
+.site-note { color: var(--ink-2); }
+.site-line > .site-note { grid-column: 2 / -1; }
+.site-one { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+/* Two offers, one under the other: the same button twice, not two sizes of it. */
+.site-one > .btn,
+.site-line.wide > .btn.offer { flex: none; width: 142px; padding: 0; }
 
 /* ---- the switcher ---- */
-.sw-find { display: flex; align-items: center; gap: 10px; padding: 10px 16px 2px; }
+.sw-find { display: flex; align-items: center; padding: 12px 16px 4px; }
 .sw-find .search { flex: 1; }
-.sw-find .input { min-height: 34px; height: 34px; font-size: 13.5px; }
-.sw-count { flex: none; min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
-.sw-count:empty { min-width: 0; }
+.sw-count { flex: none; min-width: 5em; text-align: right; font-variant-numeric: tabular-nums; }
+.sw-count:empty { display: none; }
 
-.sw { position: relative; display: flex; flex-direction: column; overflow-y: auto; padding: 4px 8px; }
-.sw-label { margin: 6px 8px 3px; }
-.sw-sep { flex: none; height: 1px; margin: 4px 8px; background: var(--rule); }
+/* The bar's own 8px is the list's right-hand margin, held whether or not there
+   is a bar: the rows are the same width in every list. */
+.sw { position: relative; display: flex; flex-direction: column; overflow-y: auto; scrollbar-gutter: stable; padding: 4px 0 4px 8px; }
+.sw::-webkit-scrollbar { width: 8px; }
+.sw-label { margin: 4px 8px 2px; }
+.sw-sep { flex: none; height: 1px; margin: 5px 8px; background: var(--rule); }
 
 .row {
   display: grid;
-  grid-template-columns: 12px 18px minmax(0, max-content) minmax(0, 1fr) 16px;
-  gap: 11px;
-  align-items: center;
+  grid-template-columns: 25px 35px minmax(0, max-content) minmax(0, 1fr) 28px;
+  align-items: baseline;
+  align-content: center;
   flex: none;
   width: 100%;
   height: 34px;
@@ -264,35 +287,39 @@ body { overflow: hidden; font-size: 13.5px; }
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);
-  font-size: 13.5px;
-  line-height: 1.3;
+  font-size: 14px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
 }
 .row:hover { background: var(--hover); }
 .row.active { background: var(--ground); }
-.row .n { font-family: var(--mono); font-stretch: 100%; font-size: 12px; color: var(--ink-3); text-align: center; }
+.row:active:not(.active) { background: var(--press); }
+/* Inside the row: a ring round it would be cut by the list's own edge. */
+.row:focus-visible { outline-offset: -2px; }
+.row > .key { align-self: center; }
+.row .n { font-family: var(--mono); font-stretch: 100%; font-size: 12px; color: var(--ink-3); }
 .row .nm { min-width: 0; max-width: 220px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.active .nm { font-weight: 650; }
-.row .sub { min-width: 0; font-size: 12.5px; color: var(--ink-3); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .sub { min-width: 0; padding-left: 12px; font-size: 13px; color: var(--ink-3); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .sub.mono { font-size: 12px; }
-.row .on { display: inline-flex; color: var(--ink); }
+.row .on { display: inline-flex; align-self: center; justify-self: end; margin-right: -2px; color: var(--ink); }
 
-.sw-none { margin: 10px 8px; font-size: 13px; color: var(--ink-3); }
+.sw-none { margin: 8px; color: var(--ink-3); }
 .sw-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   margin: 10px 8px 6px;
-  padding: 18px 16px;
+  padding: 18px 16px 20px;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   text-align: center;
 }
 .sw-empty-title { font-size: 14px; font-weight: 650; color: var(--ink); }
-.sw-empty-text { font-size: 13px; line-height: 1.45; color: var(--ink-2); }
-.sw-empty .btn { margin-top: 10px; }
+.sw-empty-text { color: var(--ink-2); }
+.sw-empty .btn { margin-top: 12px; }
 
 /* ---- footer ---- */
 .pop-foot {
@@ -301,14 +328,13 @@ body { overflow: hidden; font-size: 13.5px; }
   justify-content: space-between;
   gap: 8px;
   height: 44px;
-  padding: 0 12px 0 16px;
+  padding: 0 16px;
   border-top: 1px solid var(--rule);
-  font-size: 13px;
 }
 .foot-open {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   padding: 4px 0;
   border: 0;
   background: none;
@@ -317,7 +343,7 @@ body { overflow: hidden; font-size: 13.5px; }
   cursor: pointer;
 }
 .foot-open:hover { color: var(--ink); }
-.keys-hint { font-size: 12.5px; white-space: nowrap; }
+.keys-hint { white-space: nowrap; }
 
 /* ---- the sock answers a switch ----
    The one flourish: motion for a state change, never at rest. */

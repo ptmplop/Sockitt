@@ -84,15 +84,28 @@ they were cut, and why not npm), preloaded, `font-display: block`:
 - **IBM Plex Mono** (400/500/600) for anything a person might paste: hosts,
   addresses, patterns, ports, error codes, timings.
 
-| Role | Size / weight / width |
-|---|---|
-| `.t-display` — the Overview's profile name | 46px / 600 / 112% |
-| `.t-title` — every page and editor opens on one | 30px / 600 / 110% |
-| `.t-h3` — section titles | 16px / 650 / 104% |
-| Body | 14px / 400 / 102% (13.5px in the popup) |
-| `.t-label` — field labels, list group names | 12.5px / 600 / 92% |
-| `.meta` | 13px, `--ink-3` |
-| Floor | 12px |
+| Role | Size / line | Weight / width |
+|---|---|---|
+| `.t-display` — the Overview's profile name | 46 / 48 | 600 / 112% |
+| `.t-title` — every page and editor opens on one | 30 / 34 | 600 / 110% |
+| `.t-h3` — section titles | 16 / 24 | 650 / 104% |
+| Body, buttons, fields | 14 / 21 | 400 / 102% |
+| The popup's text; `.meta`; small buttons | 13 / 20 | 400 / 102% |
+| `.t-label` — field labels, list group names | 13 / 20 | 600 / 92% |
+| Floor: map captions, mono beside 13px text | 12 / 18 | |
+
+Sizes and lines are whole pixels, always written as pixels. 1.5 on 13px text is
+19.5, and Chrome puts the odd half above or below the words depending on where
+the box lands, so two identical rows came out differently. Rank inside a size
+is weight and ink, never half a pixel of size.
+
+**One baseline per row.** Things on a line are aligned by their baselines
+(`align-items: baseline`), and only what has none — an icon, a line key, a
+toggle — is centred (`align-self: center`). For that to work across the two
+faces, Plex Mono is declared with Archivo's line metrics (`ascent-override`,
+`descent-override` in `theme.css`), scaled for being set one step smaller: mono
+at 13px shares a line and a baseline with Archivo at 14, and 12 with 13. Set
+mono one step under the text around it and nothing needs nudging.
 
 Figures compared down a column or re-rendered in place use `.tnum`, on
 figure-only elements: Archivo's `tnum` widens the space too.
@@ -107,13 +120,16 @@ every surface that draws a route:
   been decided yet — which is why it is not a colour.
 - **Junctions** are rules, in first-match order, numbered: a 22px square with
   the rule's number. A rule that is off is dashed. Past six, the rest fold into
-  one wide junction ("6–9"). Overrides set from the popup are a pinned
+  one wide junction ("6-9"). Overrides set from the popup are a pinned
   junction ahead of rule 1. A proxy's bypass list is a diamond, its branch onto
   Direct. A rule list decides in one step: a single junction with a list glyph.
 - **Branches** leave a junction at 45° (two 18px-radius turns) and merge into
-  their destination's line. The earliest junction's destination sits lowest,
-  so branches nest instead of crossing; where a branch must cross another line
-  (interleaved rules), a paper-coloured casing is drawn under it first.
+  their destination's line. The earliest rule's destination sits lowest, folded
+  or not, so branches nest instead of crossing and no line changes places as a
+  window narrows; where a branch must cross another line
+  (interleaved rules), a paper-coloured casing is drawn under it first. A wide
+  junction can send requests to both: the crossed line's own branch then leaves
+  the same diagonal there, and the casing cuts the line on one side only.
 - **Lines** are 6px in the destination's line colour; the default destination
   continues the trunk. Each ends at a 4px stop bar beside its name.
 - **Aliases** resolve: a rule pointing at an alias draws the alias's line,
@@ -121,6 +137,39 @@ every surface that draws a route:
 - **A trace** lights one request's path (8px) and fades everything else to a
   pre-mixed tint (`color-mix` against `--under`), not opacity, so faded lines
   that overlap do not stack darker. `--under` is the surface the map sits on.
+
+A map is drawn to the width its page has (`fitPage` for a full map, `fitYard`
+for an editor's; `fittedMap` repaints it when that width changes), because the
+names at the ends of its lines are the one thing it is for: a drawing wider than
+the page pushes them off it. It gives way in the order that costs least:
+
+1. Junctions and tracks close up.
+2. A full map's origin label gives up its column at the left and stands under
+   the start of the trunk, where the drawing is empty, and the ends close up
+   with the lines, from 264px to 200 (`NARROW`). The trace field over it then
+   takes the full width.
+3. The last rules fold: down to one junction on a full map, three in an
+   editor's.
+4. Only past that does it scroll.
+
+Six rules and three destinations fit at 1440 and 1280 as they are, at 1024 with
+the label under the trunk, and at 640 with the last rules folded. Four
+destinations still fit at 640.
+
+Lines stand 72 to 92px apart, or further where their ends need it. Only the page
+knows how tall an end is (a long name wraps, a test adds a line, an IPv6 exit
+takes two), so `fittedMap` draws the map, measures the ends and opens it up
+where two of them would come within 8px. The options page waits for its two
+faces before it draws anything, or this would measure another font. After a
+change to a map, or to what stands at its ends, look at every width from 1300
+down to 640, not at three.
+
+At the end of each line, `.term` is a grid: the name, what it is and its exit
+address on the left; its last test, its open tabs and its **Test** button in
+columns of their own on the right, level with the line, so they can be compared
+down the map. Beside a wide map (under 400px) the figures move up beside the
+name; on a narrow page they go under it, and Direct and System drop the line
+that explains them.
 
 The full map (Overview, Inspector) carries each junction's kind and pattern
 above it; the compact map (editors) carries numbers only, because the rules
@@ -142,15 +191,35 @@ destination's line ending at its name; a failing proxy breaks the line.
   Every editor opens on its compact map; *Name and colour* is always last.
 - **The Profiles page** is a list beside the editor; the list groups by kind
   and every row leads with its line key.
+- **The popup** is a 400×600 column with three edges running down it: 16px (the
+  host, the labels, the row numbers), 76px (patterns, profile names) and 384px
+  (the last thing on every line). Fills may reach 8px past them; words never do.
+  The rows for this site share one grid — label, what it covers, its route, its
+  action — so a rule and an override line up, and setting or ending one changes
+  the words in a column and moves nothing. While an override or a bypass stands
+  its pattern is said, not edited, and the second column grows to show it whole
+  (`fit-content`, up to twenty characters).
+- **Narrow windows**: under 880px the route picker takes a row of its own under
+  the tabs. Maps give way as set out above, by what is on them rather than at a
+  set width. The rules table narrows its columns when its own box is under 740px
+  (a container query, because the list beside it takes a share of the page), and
+  scrolls only under 600.
 - **Asks**: settings that are on but inert until the user acts are one list —
   *Needs your OK* on Settings, part of *Needs attention* on the Overview —
   never a banner repeated on every page.
 
 ## Components
 
-- **Button** (`.btn`): 32px, paper face, `--field` edge. `.primary` is ink.
-  `.quiet` has no edge. `.danger` is red ink, never a red fill.
-- **Field** (`.input`): 34px, `--field-edge`; focus is a 1px ink ring inside
+- **Heights**: anything that can share a row is `--ctl` (34px): buttons, fields,
+  selects, icon buttons, the route picker. `--ctl-sm` (28px) is a button inside
+  a list or a map; `--ctl-lg` (38px) the two address fields. In the popup all
+  of them are 32px.
+- **Button** (`.btn`): paper face, `--field` edge. `.primary` is ink. `.quiet`
+  has no edge, and `.flush` puts its words, not its hover face, on the column's
+  edge. `.danger` is red ink, never a red fill. Every kind has a hover, a
+  pressed and a focus state. While its work is out a button is busy
+  (`setBusy()`), not disabled, which would take the keyboard's focus off it.
+- **Field** (`.input`): `--field-edge`; focus is a 1px ink ring inside
   the edge. Selects draw their own chevron. A select whose options are routes
   (`.via`) shows the chosen route's line key inside it.
 - **Quiet field**: in the rules table, fields read as text until the row is
@@ -162,7 +231,22 @@ destination's line ending at its name; a failing proxy breaks the line.
 - **Line key** (`.key`): a 16×4 length of the route's line. **Tile**
   (`.avatar`): the profile's fill with its initials — only where the profile's
   name is the subject (an editor's head).
-- **Focus**: a 2px ink outline held 2px off the control, everywhere.
+- **Focus**: a 2px ink outline held 2px off the control, everywhere but in the
+  popup's list, where it is held inside the row: the list's edge would cut it.
+
+## Words
+
+- **Times** go through `clock()`, 24-hour like the time-of-day rules, and
+  `stamp()` when the day can be another one ("today, 09:21", "28 Dec, 09:21").
+  In a sentence an age is written out by `agoInWords()` ("3 days ago");
+  `relativeTime()`'s "3 d ago" is for tooltips and columns.
+- **A kind of rule** has one name, `RULE_LABEL`, on the maps, in the rules table
+  and in the Inspector's sentences; a proxy's address is written one way,
+  `SOCKS5 proxy.example.com:1080`.
+- **In Docs** a thing on screen is named in the interface's own face and weight
+  (`ui()`), and mono (`code()`) is kept for what a person might type or paste.
+- **An all-clear never contradicts the page.** With a callout above it, the
+  Overview's list says that nothing *else* needs attention.
 
 ## Themes
 
@@ -201,3 +285,15 @@ permission, a long profile list, an opened activity row, an incognito window,
 a navigation still loading, an 860px window and a 640px one. Sweep text
 contrast against the composited background, per-element overflow, target
 sizes, the console, and a real Tab walk for visible, unclipped focus.
+
+Measure alignment in the built page, not in a test page: fonts loaded across
+origins (`setContent`, `file:`) are refused silently, and every number is then
+the fallback face's. Compare the baselines of the texts on one row, and the
+middle of the ink in a control with the middle of its box, at 1× and 2×. Measure
+one page at a time: a page in the background gets no ResizeObserver calls, so
+its maps are never fitted.
+
+A box with a set height that holds one glyph or word (the key's squares, an
+avatar) sets its own `line-height: 1`. Inheriting the 20px line of the row
+around it makes a grid track taller than the box, and the figure drops by half
+the difference however it is centred.

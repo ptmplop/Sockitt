@@ -1,6 +1,6 @@
 # Sockitt Privacy Policy
 
-**Effective date:** 19 December 2026
+**Effective date:** 30 December 2026
 
 Sockitt is a browser extension that switches your browser between proxy
 servers. This policy explains what data the extension handles and what it does
@@ -24,9 +24,9 @@ ever sent to the developer or to any third party.
 
 - **Your configuration** - the proxy profiles, switching rules, and settings
   you create. Stored locally via `chrome.storage.local`.
-- **Sync (optional, off by default)** - if you enable "Sync configuration",
-  your configuration is mirrored through your browser's built-in account sync
-  (`chrome.storage.sync`) so your other signed-in browsers can pick it up. This
+- **Sync (optional, off by default)** - if you turn on "Sync profiles and
+  rules", your configuration is mirrored through your browser's built-in sync
+  (`chrome.storage.sync`) so your other browsers can pick it up. This
   data travels through your browser vendor's sync service under your own
   account; the developer has no access to it and operates no server. Proxy
   credentials are excluded from sync - they never leave the device.
@@ -40,19 +40,19 @@ ever sent to the developer or to any third party.
   file, so treat exported backups as secrets.
 - **The proxy error log** - when a proxy fails, Sockitt records the browser's
   error code, the time, and which of your proxy profiles was carrying traffic
-  (name, address, and port) so the Proxy errors page can tell you what broke.
+  (name, address, and port) so Activity › Proxy errors can tell you what broke.
   It is held in `chrome.storage.session` only: gone when the browser restarts,
   never written to your saved configuration, and never synced. It records no
   credential and no page address, and nothing in it is transmitted anywhere -
   the "Copy report" button puts it on your own clipboard and nowhere else.
-- **The network monitor (optional, off until you open it)** - the Network
-  monitor page shows each request your browser makes while that page is open,
+- **The request monitor (optional, off until you turn it on)** - Activity ›
+  Requests shows each request your browser makes while that page is open,
   and which of your profiles routes it. To do that it observes request URLs.
   Nothing is written to disk: the list lives in that page only, closing or
   leaving the page discards it and stops the recording, and `Stop` detaches the
   observers outright. Nothing from it is stored, synced, or transmitted
-  anywhere. The permission it needs is requested the first time you open the
-  page, and an install that never opens it never grants it. (The request
+  anywhere. The permission it needs is requested when you press "Turn on the
+  monitor" there, and an install that never does never grants it. (The request
   includes `webRequestAuthProvider`, which the monitor never uses: it is
   requested with `webRequest` as a pair so that proxy authentication keeps
   working, and it grants no access to anything on its own.)
@@ -85,12 +85,12 @@ ever sent to the developer or to any third party.
   address lookup is ever made for one - in a window on its own incognito profile
   the popup's exit-IP line says so instead of reporting another window's route.
 - **Open tab addresses (optional)** - if you have granted the optional `tabs`
-  permission, the Overview page's "Where your tabs go" card reads the URLs of
-  your open tabs, resolves each one through your own rules, and shows how many
-  land on each profile. Only the counts are ever displayed; the addresses are
-  used in memory to compute them and are not stored, logged, or transmitted.
-  Without that grant the card shows nothing and reads no URL.
-- **Which profile was active, and when** - the Overview page's session timeline
+  permission, the Overview reads the URLs of your open tabs, resolves each one
+  through your own rules, and shows at the end of each line on its map how many
+  land there. Only the counts are ever displayed; the addresses are used in
+  memory to compute them and are not stored, logged, or transmitted. Without
+  that grant the map shows no counts and reads no URL.
+- **Which profile was active, and when** - the Overview's "This session" timeline
   records the profile id and the time on each switch. Like the error log it is
   held in `chrome.storage.session` only: gone when the browser restarts, never
   written to your saved configuration, and never synced. It records no address
@@ -108,19 +108,20 @@ ever sent to the developer or to any third party.
   on the schedule you set, and stores the returned text locally as routing
   patterns. These requests go from your browser to that URL; the developer is
   not involved and receives nothing.
-- **IP address lookups (optional, off by default)** - the popup's exit-IP line,
-  the same line on the Overview page, and the proxy "Test connection" button
-  fetch `ipconfig.is/json`, an IP-echo service operated by the Sockitt
+- **IP address lookups (optional, off by default)** - the popup's exit line,
+  the exit address on the Overview's map, and connection tests all fetch
+  `ipconfig.is/json`, an IP-echo service operated by the Sockitt
   developer, to display the IP address, country, and latency your traffic exits
   with. All are **off by default**: Sockitt makes no such request unless you
   turn on **IP address lookups** in Settings. With it on, the popup line runs
   when you open the popup, after a switch, and when a this-tab route change
-  could move the exit; the Overview line runs when that page is open and the
-  active profile changes; the test button runs only when you click it. With it
-  off (the default), none of them ever runs. The request
+  could move the exit; the Overview's runs when you open that page, and when the
+  active profile changes while it is open; a test runs only when you press its
+  button. With it off (the default), none of them ever runs. The request
   carries no identifying payload - the service simply reports the connecting
-  address back, and Sockitt keeps the result only in `chrome.storage.session`
-  (in memory, not written to disk; cleared when the browser closes). Access to
+  address back, and Sockitt keeps the result in memory only: in the page that
+  asked, or in `chrome.storage.session`, which is never written to disk and is
+  cleared when the browser closes. Access to
   `ipconfig.is` is an optional permission requested when you turn the setting on.
 - **WebRTC protection (optional, off by default)** - if you turn on **WebRTC
   protection** in Settings, Sockitt changes one browser setting, Chrome's WebRTC
@@ -135,9 +136,9 @@ ever sent to the developer or to any third party.
 
 ## What the extension does not do
 
-- It does not collect or transmit your browsing history. Activity (the
-  request monitor) shows requests as they happen on its own page, but records nothing to disk,
-  sends nothing anywhere, and stops when you leave the page.
+- It does not collect or transmit your browsing history. Activity's request
+  monitor shows requests as they happen on its own page, but records nothing to
+  disk, sends nothing anywhere, and stops when you leave the page.
 - It does not read, record, or modify the content of the pages you visit.
 - It does not contain analytics, telemetry, crash reporting, or advertising.
 - With IP address lookups off (the default), it sends no data to the developer

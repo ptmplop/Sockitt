@@ -1,6 +1,6 @@
 # Rule and pattern reference
 
-An **Auto Switch** profile is an ordered list of rules. For every request the
+An **Auto switch** profile is an ordered list of rules. For every request the
 browser evaluates rules top to bottom; the **first match wins** and decides the
 route (a proxy, Direct, or another profile). If nothing matches, the profile's
 *Everything else* target applies.
@@ -10,8 +10,8 @@ entirely. An invalid pattern is outlined red in the editor and never breaks the
 other rules.
 
 A regex that could backtrack catastrophically counts as invalid too. A
-quantified group that itself holds a quantifier — `(a+)+`, `(.*)*` — is refused
-with *Pattern is too complex (risk of catastrophic backtracking) — simplify it*,
+quantified group that itself holds a quantifier - `(a+)+`, `(.*)*` - is refused
+with *Pattern is too complex (risk of catastrophic backtracking) - simplify it*,
 and any source over 1,000 characters is refused outright. The same guard applies
 to `/regex/` entries in an AutoProxy/GFWList rule list, where such a line lands
 in the `N lines ignored` count with that reason spelled out. Rules are evaluated
@@ -102,25 +102,25 @@ Route differently on a schedule.
 
 ## Rule targets can be other profiles
 
-A rule (or the *Everything else* default) can route to another Auto Switch
+A rule (or the *Everything else* default) can route to another Auto switch
 profile, a rule list, or an **alias**, not only to a proxy or Direct. Aliases
 are simple pointers: aim several rules at an alias, then retarget the alias once
-to move them all. The options UI hides choices that would create a cycle, and
-the compiler independently resolves any cycle to Direct.
+to move them all. *Route via* leaves out any profile that would lead back to
+this one, and the compiler independently resolves any cycle to Direct.
 
 ## Per-site override (temporary)
 
-While an Auto Switch profile is active, the popup's top section manages the
-current site. It shows the permanent rule that matches, and lets you retarget
-it or delete it outright — the same rule you would find in the profile's table
-here, so deleting a broad pattern like `*.example.com` stops routing every site
-it covered, not only the one you are on.
+While an Auto switch profile is active, the popup's top section manages the
+current site. It shows the permanent rule that matches, and lets you change its
+pattern, retarget it or delete it outright - the same rule you would find in the
+profile's table, so deleting a broad pattern like `*.example.com` stops routing
+every site it covered, not only the one you are on.
 
 Alongside that rule you can set an **Override**: an always-temporary rule for
-the current site that takes priority over permanent rules, marks the matching
-rule *overridden* while it is set, and is cleared when the browser restarts (or
-when you remove it). Overrides live in session storage and are never written to
-your saved configuration.
+the current site that takes priority over permanent rules, shows the matching
+rule as *paused* while it is set, and is cleared when the browser restarts (or
+when you press **End**). Overrides live in session storage and are never written
+to your saved configuration.
 
 Overrides are per site. Each site keeps its own: setting one leaves the
 overrides on other sites in place, removing one leaves the rest, and the popup
@@ -131,7 +131,7 @@ where two overrides cover one site, the one set first wins.
 An override belongs to the window it was set in. Incognito windows can be given
 their own profile (Settings → *Incognito windows use*, which needs Chrome's own
 **Allow in Incognito** switch); those windows then drive separate proxy
-settings, so each scope keeps its own overrides — set one in an incognito
+settings, so each scope keeps its own overrides - set one in an incognito
 window and regular windows never see it, and the reverse. An incognito window
 set to *Same as regular windows*, or any incognito window when Sockitt has not
 been allowed in incognito, has no scope of its own and uses the regular
@@ -146,20 +146,20 @@ chosen target. Two formats:
   keywords, `@@` whitelist entries, and `!` comments. Base64-encoded payloads
   (GFWList's distribution format) are decoded automatically.
 - **Domain list**: one host or URL pattern per line. `example.com` matches that
-  host exactly, `*.example.com` the host or any subdomain — `.example.com`, the
-  hosts-file and adblock spelling, means the same — `ad*.example.com` is a
+  host exactly, `*.example.com` the host or any subdomain - `.example.com`, the
+  hosts-file and adblock spelling, means the same - `ad*.example.com` is a
   host wildcard, and an entry containing `://` matches the start of the URL (a
   trailing `*` is implied). `@@` prefixes whitelist entries. A line starting with
   `#`, `;`, `!` or `[` is a comment, and `#` or `;` **after whitespace** starts a
-  trailing one — a `#` with no space before it is left alone, so a URL fragment
-  survives. A line that cannot be a hostname — one with spaces, a path, a port, a
+  trailing one - a `#` with no space before it is left alone, so a URL fragment
+  survives. A line that cannot be a hostname - one with spaces, a path, a port, a
   CIDR, or a non-ASCII character (use punycode: `xn--bcher-kva.example`, not
-  `bücher.example`) — is counted as ignored and reported under the editor rather
+  `bücher.example`) - is counted as ignored and named under the field rather
   than compiled into a rule that could never match.
 
   **A path only discriminates on `http://`.** Chrome hands a PAC script the full
   URL for `http://`, but only `scheme://host/` for `https://` and everything
-  else — it strips the path and query for privacy. So `https://cdn.example/px`
+  else - it strips the path and query for privacy. So `https://cdn.example/px`
   can never match and is reported as ignored: match the host instead
   (`cdn.example`), or write `http://cdn.example/px` if the path is the point.
 
@@ -188,28 +188,29 @@ http://cdn.example/px    # a URL prefix; trailing * is implied
 @@safe.example.com       # never match this one
 ```
 
-The count under the field reports how it was read — `42 entries parsed`, plus
-`3 lines ignored` if any line could not become a rule that can ever match.
-Ignored lines are never compiled, so on a list showing 0 ignored every entry is
-doing something.
+The count under the *List content* title reports how it was read - `42 entries
+parsed`, plus `3 lines ignored` if any line could not become a rule that can
+ever match. Ignored lines are never compiled, so on a list that shows none
+ignored, every entry is doing something.
 
-Every ignored line is named underneath the count: its line number, the line as
-you wrote it, and why it could not be read. Click one to select it in the field
-and scroll it into view, so the fix starts where the problem is. The first 20
+Every ignored line is named under the field: its line number, the line as you
+wrote it, and why it could not be read. Click one to select it in the field and
+scroll it into view, so the fix starts where the problem is. The first 20
 unreadable lines are listed; beyond that the panel ends with how many more there
 are. The same panel appears for an AutoProxy list.
 
 Whitelist entries always win, sending the URL to the profile's default target.
 
-Auto-refresh needs a URL as well as an interval. Set the interval in hours — 0
-turns it off, 720 is the ceiling, and a new list starts at 24 — and the URL's
-host must allow cross-origin requests (`raw.githubusercontent.com` does). A
-pasted list never refreshes: Overview reads `pasted · no auto-update` for it and
-offers **Add URL**, which opens the list's editor. Pressing **Update now** with
-no URL answers the same way in place — *Set a URL first, or paste the list
-below* — and puts the cursor in the URL field. Performance note:
-`||domain` entries compile into a single dictionary lookup, so even a
-6,000-entry GFWList costs roughly constant time per request.
+Auto-refresh needs a URL as well as an interval. Set the interval in hours - 0
+turns it off, 720 is the ceiling, and a new list starts at 24 - and the URL's
+host must allow cross-origin requests (`raw.githubusercontent.com` does), unless
+Sockitt already has access to all sites. A pasted list never refreshes: pressing
+**Update now** with no URL says *Set a URL first, or paste the list below* and
+puts the cursor in the URL field. The editor says where the URL is fetched
+through, and why a fetch failed.
+
+Performance note: `||domain` entries compile into a single dictionary lookup, so
+even a 6,000-entry GFWList costs roughly constant time per request.
 
 ## Bypass lists
 
@@ -239,4 +240,4 @@ above count.
 
 `wiki.corp.example` hits rule 1 and goes direct even though rule 2 would also
 have matched, because rule 1 sits above it. Drag rules by the grip handle to
-change priority.
+change priority, or focus the handle and press `Alt+↑` or `Alt+↓`.

@@ -1,8 +1,8 @@
-Sockitt decides, for every request your browser makes, whether it goes straight out to the network or through a proxy — and which proxy that is.
+Sockitt decides, for every request your browser makes, whether it goes straight out to the network or through a proxy - and which proxy that is.
 
 If you juggle more than one proxy (an office HTTP proxy, an ssh -D SOCKS tunnel, an exit in another country) you know the routine: dig through your operating system's network settings, flip everything over, then remember to flip it back. Sockitt replaces that with one click, or with rules that do it for you and then stay out of the way.
 
-Route company domains through the office proxy and let everything else go direct. Send one stubborn site through a tunnel without disturbing the rest of your browsing. Keep localhost and intranet hosts off the proxy — new proxy profiles do that from the start. Or simply move your whole browser to a different exit in a single click.
+Route company domains through the office proxy and let everything else go direct. Send one stubborn site through a tunnel without disturbing the rest of your browsing. Keep localhost and intranet hosts off the proxy - new proxy profiles do that from the start. Or simply move your whole browser to a different exit in a single click.
 
 Your rules compile to an optimised PAC script that the browser evaluates per request, so routing costs effectively nothing while you browse.
 
@@ -10,7 +10,7 @@ Your rules compile to an optimised PAC script that the browser evaluates per req
 Switch in one click
 
 • Proxy profiles for SOCKS5, SOCKS4, HTTP or HTTPS, each with a host, a port and its own bypass list.
-• Optional username and password authentication for HTTP and HTTPS proxies, with the permission requested only when you add credentials. (Chromium cannot authenticate SOCKS proxies at all — use an IP allow-list or a local tunnel such as ssh -D.)
+• Optional username and password authentication for HTTP and HTTPS proxies, with the permission requested only when you add credentials. (Chromium cannot authenticate SOCKS proxies at all - use an IP allow-list or a local tunnel such as ssh -D.)
 • Built-in Direct and System modes, always one click away.
 • Every profile you create carries a coloured initials avatar, drawn onto the toolbar icon while it is active. Your current route is visible without opening anything, and the plain icon means Direct or System.
 
@@ -54,17 +54,18 @@ Built for trust
 • No analytics, no tracking, no ads. With IP address lookups off, which is the default, Sockitt contacts no developer-operated server at all.
 • When a proxy is unreachable its requests fail rather than quietly retrying direct, so a dead proxy can never leak the traffic you meant to route through it.
 • And you are told: a red mark appears on the toolbar icon, and the options page's Activity › Proxy errors names the error, explains it, and says which proxy was carrying traffic. The mark clears itself once the failures stop.
-• Sync is optional and goes to your own browser account. Proxy credentials are never synced — you enter those on each machine.
+• Optional WebRTC protection, off by default: while a proxy carries your traffic, WebRTC sends nothing outside it, so a page cannot learn the address the proxy hides. Direct and System leave WebRTC alone.
+• Sync is optional and goes to your own browser account. Proxy credentials are never synced - you enter those on each machine.
 
 
 More, once you need it
 
-• Inspector — trace any URL through your configuration with the same resolver real routing uses: the map with its path lit, and every step written out — which rule fired, each profile it passed through, and where it landed.
-• Activity — where the Inspector answers for one URL you type, this answers for every request the browser actually makes: the line each one took and how your rules decided it, including the subresources that never reach the address bar. Open a request to see its track and test its proxy. It records only while its page is open, writes nothing to disk, and its Stop really detaches. Off until you open it.
-• Connection tests — confirm a proxy is reachable and see its exit IP, country and latency, authentication included. Uses the same opt-in lookup as the exit-IP readout.
-• Aliases — point many rules at one alias, then retarget them all by editing the alias once.
-• Quick switch — cycle a chosen set of profiles from the toolbar button or a keyboard shortcut.
-• Plus a startup profile, a profile of its own for incognito windows, an optional per-tab route badge, an optional tab reload after switching, a light or dark theme, and a clear warning — naming where to look — when another extension takes over the browser's proxy settings.
+• Inspector - trace any URL through your configuration with the same resolver real routing uses. The map lights its path, and every step is written out: which rule fired, each profile it passed through, and where it landed.
+• Activity - where the Inspector answers for one URL you type, this answers for every request the browser actually makes: the line each one took and how your rules decided it, including the subresources that never reach the address bar. Open a request to see its track and test its proxy. It records only while its page is open, writes nothing to disk, and its Stop really detaches. Off until you turn it on.
+• Connection tests - confirm a proxy is reachable and see its exit IP, country and latency, authentication included. Uses the same opt-in lookup as the exit-IP readout.
+• Aliases - point many rules at one alias, then retarget them all by editing the alias once.
+• Quick switch - cycle a chosen set of profiles from the toolbar button or a keyboard shortcut.
+• Plus a startup profile, a profile of its own for incognito windows, an optional per-tab route badge, an optional tab reload after switching, a light or dark theme, and a clear warning, naming where to look, when another extension takes over the browser's proxy settings.
 • And a full manual built into the options page, so the answer is never on somebody else's website.
 
 

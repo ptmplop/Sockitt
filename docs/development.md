@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 20+ (developed on 26)
+- Node.js 20+ (CI runs 22)
 - rsvg-convert (`brew install librsvg`), only if you regenerate icons
 - A Chromium browser for manual testing
 
@@ -39,6 +39,8 @@ src/
   shared/match.ts        condition compiler / evaluator (browser + node)
   shared/pac.ts          PAC script generator (pure, node-testable)
   shared/rulelist.ts     AutoProxy/GFWList and domain-list parsing
+  shared/listroute.ts    which route a list's own URL is fetched through
+  shared/listfetch.ts    why a list could not be fetched, in words
   shared/sync.ts         chrome.storage.sync mirroring
   shared/state.ts        chrome.storage load / save / sanitise, UI prefs, the
                          activation history, and the per-scope session overrides
@@ -46,13 +48,14 @@ src/
   shared/badge.ts        per-tab route badge: what it should read, and the next
                          minute a clock rule changes the answer
   shared/tabs.ts         the page a tab is on, or the one it is trying to reach
-  shared/health.ts       configuration audit behind the Overview health card
+  shared/health.ts       configuration audit behind the Overview's Needs attention
   shared/errors.ts       proxy failures: the live alert, the session log, and
                          the wording both surfaces render
   shared/exitip.ts       ipconfig.is exit-IP lookup (opt-in, off by default)
   shared/update.ts       a version Chrome has downloaded but not swapped in
   shared/avatar.ts       initials-avatar helpers
-  shared/ui.ts           el() DOM helper and toast
+  shared/ui.ts           el() DOM helper, toast, busy buttons, and the wording of
+                         times and ages
   background.ts          service worker: the only chrome.proxy caller
   popup/                 popup.html / .ts / .css
   options/               options UI: dashboard.ts (Overview), network.ts
@@ -74,9 +77,10 @@ scripts/gen-icons.mjs    img/logo/ SVG masters to icons, banners, promos + mark-
 scripts/gen-store-shots.mjs  README + Web Store screenshots, captured from the built UI
 build.mjs                esbuild driver and static copier
 test/pac.test.mjs        PAC, parity, matcher, sanitiser, and sync tests
-test/*.test.mjs          one suite per area: badge, errors, health, history
-                         (the activation timeline in state.ts), rejected (rule
-                         lists), scope, tabs, update, webrtc
+test/*.test.mjs          one suite per area: badge, clock (times in ui.ts),
+                         errors, health, history (the activation timeline in
+                         state.ts), listfetch, listroute, overrides, rejected
+                         (rule lists), scope, tabs, update, webrtc, yard
 ```
 
 ## Screenshots
@@ -156,8 +160,12 @@ reach), `badge` (what the per-tab badge reads, and the next minute a clock rule
 changes it), `scope` (which profile an incognito window routes by, and the
 override keys that keep the two scopes apart), `overrides` (one override per
 site: which one the popup shows for a page, and setting or removing one without
-touching the rest) and `update` (version comparison for the staged-update
-banner).
+touching the rest), `update` (version comparison for the staged-update banner),
+`webrtc` (when a route needs protecting, and what Settings says about it),
+`listroute` and `listfetch` (which route a list's own URL takes, and why a fetch
+failed), `clock` (one 24-hour clock, whatever the browser's language) and `yard`
+(the track map: true 45° branches, no crossings that a stacking order can avoid,
+and a fit to every width without touching or cutting a name).
 
 Three suites do stub `chrome.storage.session`. `errors` and `history`, the
 latter covering the Overview's activation timeline, assert ordering under
@@ -179,8 +187,10 @@ UI code is deliberately thin enough to verify by hand.
 
 ## Release
 
-1. Bump `version` in `static/manifest.json` and `package.json` (the Web Store
-   requires a strictly increasing manifest version on every upload).
+1. Bump `version` in `static/manifest.json`, `package.json` and
+   `package-lock.json` (the Web Store requires a strictly increasing manifest
+   version on every upload), and add an entry at the top of
+   `src/options/releases.ts`. After a UI change, run `npm run shots`.
 2. Commit, then tag: `git tag v1.x.y && git push --tags`.
 3. CI builds, tests, and attaches `sockitt.zip` to a GitHub release. That zip
    has `manifest.json` at its root, exactly the layout the Chrome Web Store
@@ -190,7 +200,7 @@ UI code is deliberately thin enough to verify by hand.
 ## Chrome Web Store
 
 The published item is
-[Sockitt — Proxy Switcher](https://chromewebstore.google.com/detail/sockitt-%E2%80%94-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca),
+[Sockitt - Proxy Switcher](https://chromewebstore.google.com/detail/sockitt-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca),
 item ID `ebfioiljhjgijbmnnpgadkgmokjbjkca`. That is the ID an installed copy
 reports and the one to use in any store link.
 

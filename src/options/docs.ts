@@ -11,39 +11,69 @@ function card(title: string, ...children: (Node | string | null)[]): HTMLElement
   return el('section', { class: 'doc-sec', id: slug(title) }, el('h2', {}, title), ...children);
 }
 
+/** Marks the section being read in the contents list; see toc. */
+let markSection: () => void = () => {};
+
 /**
  * In-page nav, derived from the card nodes themselves rather than a parallel
  * list of titles — so it can never drift out of step with the page.
+ *
+ * The section under the top of the window is marked as the one being read. A
+ * section that was picked from the list keeps the mark until the reader scrolls
+ * away from it, because the last few are too short ever to reach the top.
  */
 function toc(cards: HTMLElement[]): HTMLElement {
-  return el(
-    'nav',
-    { class: 'doc-toc', ariaLabel: 'On this page' },
-    ...cards.map((c) =>
-      el(
-        'a',
-        {
-          href: '#' + c.id,
-          onclick: (e: Event) => {
-            e.preventDefault();
-            c.scrollIntoView({
-              behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-              block: 'start',
-            });
-          },
+  let picked: HTMLElement | null = null;
+  let away = Infinity;
+  const links = cards.map((c) =>
+    el(
+      'a',
+      {
+        href: '#' + c.id,
+        onclick: (e: Event) => {
+          e.preventDefault();
+          picked = c;
+          away = Infinity;
+          markSection();
+          c.scrollIntoView({
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+            block: 'start',
+          });
         },
-        c.querySelector('h2')?.textContent ?? ''
-      )
+      },
+      c.querySelector('h2')?.textContent ?? ''
     )
   );
+  markSection = () => {
+    if (!cards[0]?.isConnected) return;
+    if (picked) {
+      const d = Math.abs(picked.getBoundingClientRect().top);
+      if (d > away + 1) picked = null;
+      away = d;
+    }
+    const line = innerHeight * 0.25;
+    const now = picked ?? cards.filter((c) => c.getBoundingClientRect().top <= line).pop() ?? cards[0];
+    links.forEach((a, i) => {
+      if (cards[i] === now) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    });
+  };
+  addEventListener('scroll', () => markSection(), { passive: true });
+  return el('nav', { class: 'doc-toc', ariaLabel: 'On this page' }, ...links);
 }
 
 function p(...children: (Node | string)[]): HTMLElement {
   return el('p', { class: 'doc-p' }, ...children);
 }
 
+/** Something a person types, pastes or could grep for: a host, a pattern, a key. */
 function code(text: string): HTMLElement {
   return el('code', { class: 'doc-code' }, text);
+}
+
+/** Something the interface says: a tab, a button, a field, a mark on a map. */
+function ui(name: string): HTMLElement {
+  return el('b', { class: 'doc-ui' }, name);
 }
 
 /** A worked example. Inline `code` cannot hold one; this can. */
@@ -95,6 +125,7 @@ let cachedPanel: HTMLElement | null = null;
  */
 export function docsPanel(onReleases: () => void): HTMLElement {
   cachedPanel ??= buildDocsPanel(onReleases);
+  requestAnimationFrame(() => markSection()); // once the shell has put it on the page
   return cachedPanel;
 }
 
@@ -110,10 +141,10 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
         ', and Sockitt applies it to every request from then on.'
       ),
       p(
-        'A profile is one of six things. ', code('Direct'), ' and ', code('System'), ' are built in and need no setup. A ',
-        code('Proxy server'), ' is one server - SOCKS5, SOCKS4, HTTP, or HTTPS. An ', code('Auto switch'),
-        ' is an ordered list of rules that picks between the others per request. A ', code('Rule list'),
-        ' does the same from a subscribed AutoProxy/GFWList or domain list. An ', code('Alias'),
+        'A profile is one of six things. ', ui('Direct'), ' and ', ui('System'), ' are built in and need no setup. A ',
+        ui('Proxy server'), ' is one server - SOCKS5, SOCKS4, HTTP, or HTTPS. An ', ui('Auto switch'),
+        ' is an ordered list of rules that picks between the others per request. A ', ui('Rule list'),
+        ' does the same from a subscribed AutoProxy/GFWList or domain list. An ', ui('Alias'),
         ' is a pointer, so many rules can be retargeted by editing one thing. One profile is active at a time; you choose it in the toolbar popup, in the Routing picker at the top of this page, with a keyboard shortcut, or automatically at browser start. Incognito windows can follow a second profile of their own - see Settings.'
       ),
       p(
@@ -135,20 +166,20 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
     card(
       'The options page',
       p(
-        'A bar across the top holds six tabs - ', code('Overview'), ', ', code('Profiles'), ', ', code('Activity'), ', ',
-        code('Inspector'), ', ', code('Settings'), ' and ', code('Docs'), ' - and, at its right-hand end, the route picker: ',
-        code('Routing'), ', the active profile’s line key, and a list that switches the active profile from whichever page you are on. The Sockitt mark at the left goes back to the Overview.'
+        'A bar across the top holds six tabs - ', ui('Overview'), ', ', ui('Profiles'), ', ', ui('Activity'), ', ',
+        ui('Inspector'), ', ', ui('Settings'), ' and ', ui('Docs'), ' - and, at its right-hand end, the route picker: ',
+        ui('Routing'), ', the active profile’s line key, and a list that switches the active profile from whichever page you are on. The Sockitt mark at the left goes back to the Overview.'
       ),
       p(
-        'Two tabs carry a count when something needs you. ', code('Activity'),
-        ' shows a red one - an alert icon and a number - while requests are failing at a proxy. ', code('Settings'),
+        'Two tabs carry a count when something needs you. ', ui('Activity'),
+        ' shows a red one - an alert icon and a number - while requests are failing at a proxy. ', ui('Settings'),
         ' shows an amber one while a setting you switched on is waiting for a grant only you can give; see Needs your OK, under ',
         el('em', {}, 'Settings reference'), '.'
       ),
       p(
         'Colour means route. A profile’s colour is the line its traffic runs on, and it means the same wherever it appears - on the maps, in the key beside the profile’s name in lists and pickers, in the activity log, in the popup. Whether something is working is never left to colour: status is always an icon and a word.'
       ),
-      p('Release notes have no tab of their own: they open from the ', code('Release notes'), ' button at the top of this page.')
+      p('Release notes have no tab of their own: they open from the ', ui('Release notes'), ' button at the top of this page.')
     ),
 
     card(
@@ -161,7 +192,7 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
           'Routing now',
           [
             'The active profile’s name, large, and one line saying what it does - a proxy’s address and how many bypass entries it has, an Auto switch’s rule count and where everything else goes, a rule list’s size and where its matches go, or the profile an alias stands for - and since when it has been on. Switch with the ',
-            code('Routing'),
+            ui('Routing'),
             ' picker at the top of any page.',
           ],
         ],
@@ -169,11 +200,11 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
           'Alerts',
           [
             'Above the name, and only while something is wrong. Requests failing at a proxy name that proxy - or, when the active profile picks a server per request, the ones it could have been - with a ',
-            code('Test'),
+            ui('Test'),
             ' button for that proxy when it is known, and ',
-            code('Open errors'),
+            ui('Open errors'),
             '. When another extension controls the browser’s proxy settings, none of the routes below are in force; ',
-            code('Show which extension'),
+            ui('Show which extension'),
             ' opens Chrome’s own proxy setting, which names it and can turn it off. If a policy on this machine fixes the proxy settings, a note says Sockitt can show its routes but cannot apply them.',
           ],
         ],
@@ -183,11 +214,11 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
             'How the active profile routes, drawn as railway track on a tinted band - see ',
             el('em', {}, 'Reading the map'),
             ', below. The key under it explains the marks, and carries two links when they apply: ',
-            code('Count the tabs on each line'),
+            ui('Count the tabs on each line'),
             ', which asks for the optional ',
             code('tabs'),
             ' permission, and ',
-            code('Show exit addresses'),
+            ui('Show exit addresses'),
             ', which turns on IP address lookups.',
           ],
         ],
@@ -195,7 +226,7 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
           'Trace a URL',
           [
             'Type an address, or just a host, into the field over the map, and the path one request to it would take lights up, rule by rule, while the rest fades. A sentence under the field says which rule takes it and where it goes - and, when that destination is another Auto switch or rule list, where it is sent on to. Nothing is sent: it runs the same tests the compiled PAC script runs, against your configuration. The ',
-            code('Inspector'),
+            ui('Inspector'),
             ' tab does the same for any profile, with every step written out.',
           ],
         ],
@@ -203,16 +234,16 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
           'Line ends',
           [
             'Each line ends at its destination’s name - click a profile’s name to open it - and what it is: a proxy’s protocol and address, ',
-            code('Auto switch · decides again'),
+            ui('Auto switch · decides again'),
             ', ',
-            code('Your OS settings'),
+            ui('Your OS settings'),
             '. On an Auto switch or rule list, the default’s line is marked ',
-            code('everything else'),
-            '. Under the name: how many open tabs route along that line, a ',
-            code('Test'),
-            ' button and its last result for each proxy, ',
-            code('Failing'),
-            ' beside a proxy the alert names, and - on the line ipconfig.is’s own requests would take - the exit address it sees. Tab counts need the optional ',
+            ui('everything else'),
+            '. At the right, level with the line: how many open tabs route along it and, for a proxy, a ',
+            ui('Test'),
+            ' button with its last result, or ',
+            ui('Failing'),
+            ' while the alert names that proxy. On the line ipconfig.is’s own requests would take, the exit address it sees is under the name. Tab counts need the optional ',
             code('tabs'),
             ' permission, the same one the route badge uses; tab addresses are read to resolve them locally, and nothing is stored or sent. The test and the exit address need IP address lookups, which are off until you turn them on.',
           ],
@@ -239,7 +270,7 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
         'p',
         { class: 'doc-note' },
         'Prefer to land somewhere else? Settings › Appearance › ',
-        code('This page opens on'),
+        ui('This page opens on'),
         ' switches it to whichever page you had open last. That preference is per device and is not synced.'
       )
     ),
@@ -251,7 +282,7 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       ),
       terms([
         ['The trunk', [
-          'Requests enter on the left, on the ink trunk; the label at its start says what is coming in - all requests, with the number of open tabs when Sockitt may count them, or the host being traced. The trunk stays ink for as long as a request can still be decided. From the last junction on it is the default destination’s line, the one everything else takes. A proxy decides only at its bypass list, so its trunk is ink as far as the bypass diamond; with no bypass list nothing decides, and the line is the proxy’s from the start.',
+          'Requests enter on the left, on the ink trunk; the label at its start says what is coming in - all requests, with the number of open tabs when Sockitt may count them, or the request being traced. The trunk stays ink for as long as a request can still be decided. From the last junction on it is the default destination’s line, the one everything else takes. A proxy decides only at its bypass list, so its trunk is ink as far as the bypass diamond; with no bypass list nothing decides, and the line is the proxy’s from the start.',
         ]],
         ['Numbered junctions', [
           'Each rule of an Auto switch is a junction, numbered in the order rules are tried. The first junction whose rule matches takes the request, and nothing after it is tried. On the full-size map each junction is captioned with its kind of condition and its pattern, shortened to fit - hover the pattern for all of it.',
@@ -266,7 +297,7 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
         ['Folded junction', [
           'A map draws at most six rules one by one. With seven or more, the first five are drawn and the rest fold into one wide junction labelled with their numbers, such as ',
           code('6-24'),
-          ', which branches to every destination those rules send requests to.',
+          ', which branches to every destination those rules send requests to. In a narrow window the map first closes up, and its ', ui('All requests'), ' label stands under the line instead of beside it; the last rules fold sooner only if it still does not fit.',
         ]],
         ['Pin', [
           'The per-site overrides set from the popup: one junction ahead of rule 1, because overrides are tried before every rule. It is drawn only while an override is in force on the active profile.',
@@ -277,13 +308,13 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
         ]],
         ['Aliases and onward routes', [
           'An alias is drawn as the profile it points at. A line that ends at another Auto switch or rule list is marked ',
-          code('decides again'),
+          ui('decides again'),
           ': that profile makes its own decision, on its own map.',
         ]],
       ]),
       p(
         'With a URL traced, the path it takes is drawn heavier, everything else fades, and the line it ends on says ',
-        code('takes it'),
+        ui('takes it'),
         ', with the rule that did.'
       )
     ),
@@ -293,9 +324,9 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       el(
         'ol',
         { class: 'doc-list' },
-        el('li', {}, 'On the ', code('Profiles'), ' tab, open ', code('New'), ' and choose ', code('Proxy server'), ' (on a fresh install, ', code('Add a proxy server'), ' on the Overview does the same). Pick the protocol, and enter the host and port (for example a SOCKS5 ', code('ssh -D 1080 myserver'), ' tunnel on ', code('127.0.0.1:1080'), ', or an HTTP proxy with a username and password).'),
-        el('li', {}, 'Switch to it - ', code('Switch to it'), ' at the top of its editor, the ', code('Routing'), ' picker at the top of any page, or the toolbar popup. All traffic now goes through it.'),
-        el('li', {}, 'For per-site routing, make an ', code('Auto switch'), ' the same way, add rules, and switch to it - or add rules straight from the popup while browsing.')
+        el('li', {}, 'On the ', ui('Profiles'), ' tab, open ', ui('New'), ' and choose ', ui('Proxy server'), ' (on a fresh install, ', ui('Add a proxy server'), ' on the Overview does the same). Pick the protocol, and enter the host and port (for example a SOCKS5 ', code('ssh -D 1080 myserver'), ' tunnel on ', code('127.0.0.1:1080'), ', or an HTTP proxy with a username and password).'),
+        el('li', {}, 'Switch to it - ', ui('Switch to it'), ' at the top of its editor, the ', ui('Routing'), ' picker at the top of any page, or the toolbar popup. All traffic now goes through it.'),
+        el('li', {}, 'For per-site routing, make an ', ui('Auto switch'), ' the same way, add rules, and switch to it - or add rules straight from the popup while browsing.')
       )
     ),
 
@@ -304,25 +335,25 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       terms([
         ['Direct (built-in)', ['No proxy; traffic goes straight to the network.']],
         ['System (built-in)', ['Follows the proxy settings configured in your operating system.']],
-        ['Proxy server', ['A single proxy server (SOCKS5, SOCKS4, HTTP, or HTTPS) with a host, port, and bypass list. Activate it to send everything through that server. Its editor has ', code('Server'), ', ', code('Sign-in'), ', ', code('Bypass list'), ' and ', code('Test'), ' sections.']],
+        ['Proxy server', ['A single proxy server (SOCKS5, SOCKS4, HTTP, or HTTPS) with a host, port, and bypass list. Activate it to send everything through that server. Its editor has ', ui('Server'), ', ', ui('Sign-in'), ', ', ui('Bypass list'), ' and ', ui('Test'), ' sections.']],
         ['Auto switch', ['An ordered list of rules that route each request to a target based on its URL, host, IP, or the time of day. This is the profile the popup lets you manage per site. Its editor is the rules table, under the map.']],
-        ['Rule list', ['Subscribes to an AutoProxy/GFWList or plain domain list (by URL or pasted in) and routes matching sites to a chosen target. Its editor has ', code('Source'), ', ', code('Routing'), ' and ', code('List content'), ' sections.']],
-        ['Alias', ['A pointer to another profile. Aim several rules at one alias, then change the alias target once to retarget them all together. Its editor’s ', code('Target'), ' section says which profiles use it.']],
+        ['Rule list', ['Subscribes to an AutoProxy/GFWList or plain domain list (by URL or pasted in) and routes matching sites to a chosen target. Its editor has ', ui('Source'), ', ', ui('Routing'), ' and ', ui('List content'), ' sections.']],
+        ['Alias', ['A pointer to another profile. Aim several rules at one alias, then change the alias target once to retarget them all together. Its editor’s ', ui('Target'), ' section says which profiles use it.']],
       ]),
       el('h4', { class: 'doc-sub' }, 'The Profiles page'),
       p(
-        'The list on the left holds every profile, grouped ', code('Built in'), ', ', code('Proxy servers'), ', ', code('Auto switch'), ', ',
-        code('Rule lists'), ' and ', code('Aliases'), ', each with its line key and a word on what it is - a proxy’s protocol, a rule or entry count, an alias’s target - or ',
-        code('Active'), '. The filter field narrows the list; ', code('New'), ' makes a profile of any kind - proxy server, auto switch, rule list or alias - and opens it.'
+        'The list on the left holds every profile, grouped ', ui('Built in'), ', ', ui('Proxy servers'), ', ', ui('Auto switch'), ', ',
+        ui('Rule lists'), ' and ', ui('Aliases'), ', each with its line key and a word on what it is - a proxy’s protocol, a rule or entry count, an alias’s target - or ',
+        ui('Active'), '. The filter field narrows the list; ', ui('New'), ' makes a profile of any kind - proxy server, auto switch, rule list or alias - and opens it.'
       ),
       p(
         'Selecting a profile opens its editor beside the list. Every editor starts with a head - the profile’s tile, its name and what it is, and ',
-        code('Switch to it'), ' (or ', code('Active'), '), ', code('Duplicate'), ' and ', code('Delete'),
+        ui('Switch to it'), ' (or ', ui('Active'), '), ', ui('Duplicate'), ' and ', ui('Delete'),
         ' - and a compact track map of how it routes, which follows your edits. Below that come its sections, each with a title on the left and the controls on the right; ',
-        code('Name and colour'), ' is always the last. Changes save as you make them. Direct and System have a pane too: nothing to set up, and a button to switch to them.'
+        ui('Name and colour'), ' is always the last. Changes save as you make them. Direct and System have a pane too: nothing to set up, and a button to switch to them.'
       ),
       p(
-        code('Duplicate'), ' makes a copy to change without touching the original. ', code('Delete'),
+        ui('Duplicate'), ' makes a copy to change without touching the original. ', ui('Delete'),
         ' sends every rule, default, alias and rule list that pointed at the profile to Direct, and takes it out of the quick-switch picks and the startup and incognito settings; deleting the active profile switches to System.'
       )
     ),
@@ -333,25 +364,25 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
         'Rules are evaluated top to bottom and the ',
         el('strong', {}, 'first match wins'),
         '. If nothing matches, the profile’s ',
-        code('Everything else'),
-        ' target applies - the last row of the table. Each row is one rule: its number, ', code('Condition'), ', ', code('Pattern'), ', ',
-        code('Route via'), ' and an ', code('On'), ' toggle. Turn a rule off to disable it without deleting it; ✕ deletes it, and ',
-        code('Add rule'), ' adds one at the bottom. Drag a rule by its handle to reorder it, or focus the handle and press ', code('Alt+↑'), ' or ', code('Alt+↓'),
+        ui('Everything else'),
+        ' target applies - the last row of the table. Each row is one rule: its number, ', ui('Condition'), ', ', ui('Pattern'), ', ',
+        ui('Route via'), ' and an ', ui('On'), ' toggle. Turn a rule off to disable it without deleting it; ✕ deletes it, and ',
+        ui('Add rule'), ' adds one at the bottom. Drag a rule by its handle to reorder it, or focus the handle and press ', code('Alt+↑'), ' or ', code('Alt+↓'),
         '. Pointing at a rule highlights its junction on the map above. A rule can route to a proxy, Direct, another Auto switch profile, a rule list, or an alias - ',
-        code('Route via'), ' leaves out any profile that would lead back to this one.'
+        ui('Route via'), ' leaves out any profile that would lead back to this one.'
       ),
       table(
         ['Condition', 'Example', 'Matches when'],
         [
-          [code('Host wildcard'), code('*.example.com'), 'the hostname is example.com or any subdomain. * matches any run of characters, ? matches one.'],
-          [code('Host regex'), code('(^|\\.)example\\.(com|net)$'), 'a JavaScript regular expression matches the hostname (unanchored; anchor it yourself).'],
-          [code('URL wildcard'), code('https://example.com/api/*'), 'a wildcard matches the full URL (a trailing * is implied).'],
-          [code('URL regex'), code('^https?://example\\.com/'), 'a JavaScript regular expression matches the full URL (unanchored, like the host form).'],
-          [code('IP / CIDR'), code('10.0.0.0/8'), 'the hostname is a literal IPv4 address inside the block (no DNS lookup; IPv6 not supported).'],
-          [code('URL keyword'), code('tracker'), 'the substring appears anywhere in the URL.'],
-          [code('Host levels'), code('2-4'), 'the hostname has that many dot-separated labels (example.com = 2, a.b.example.com = 4).'],
-          [code('Weekday'), code('mon-fri'), 'today is in the set. Combine with commas (sat,sun) and ranges, which may wrap the week (fri-mon); digits 0 to 6 (0 = Sunday) also work.'],
-          [code('Time of day'), code('22:00-06:00'), 'the current time is in the range. Ranges may wrap midnight.'],
+          [ui('Host wildcard'), code('*.example.com'), 'the hostname is example.com or any subdomain. * matches any run of characters, ? matches one.'],
+          [ui('Host regex'), code('(^|\\.)example\\.(com|net)$'), 'a JavaScript regular expression matches the hostname (unanchored; anchor it yourself).'],
+          [ui('URL wildcard'), code('https://example.com/api/*'), 'a wildcard matches the full URL (a trailing * is implied).'],
+          [ui('URL regex'), code('^https?://example\\.com/'), 'a JavaScript regular expression matches the full URL (unanchored, like the host form).'],
+          [ui('IP / CIDR'), code('10.0.0.0/8'), 'the hostname is a literal IPv4 address inside the block (no DNS lookup; IPv6 not supported).'],
+          [ui('URL keyword'), code('tracker'), 'the substring appears anywhere in the URL.'],
+          [ui('Host levels'), code('2-4'), 'the hostname has that many dot-separated labels (example.com = 2, a.b.example.com = 4).'],
+          [ui('Weekday'), code('mon-fri'), 'today is in the set. Combine with commas (sat,sun) and ranges, which may wrap the week (fri-mon); digits 0 to 6 (0 = Sunday) also work.'],
+          [ui('Time of day'), code('22:00-06:00'), 'the current time is in the range. Ranges may wrap midnight.'],
         ]
       ),
       p(
@@ -365,25 +396,25 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
 
     card(
       'Proxy protocols and authentication',
-      p('A proxy server can use any protocol Chromium supports; pick it under ', code('Server'), ' in its editor:'),
+      p('A proxy server can use any protocol Chromium supports; pick it under ', ui('Server'), ' in its editor:'),
       table(
         ['Protocol', 'Notes'],
         [
-          [code('SOCKS5'), 'Recommended for SSH tunnels (ssh -D) and most proxies. No authentication (Chromium limitation).'],
-          [code('SOCKS4'), 'Older SOCKS; no authentication.'],
-          [code('HTTP'), 'Standard HTTP proxy. Supports username/password authentication.'],
-          [code('HTTPS'), 'HTTP proxy over TLS. Supports username/password authentication.'],
+          [ui('SOCKS5'), 'Recommended for SSH tunnels (ssh -D) and most proxies. No authentication (Chromium limitation).'],
+          [ui('SOCKS4'), 'Older SOCKS; no authentication.'],
+          [ui('HTTP'), 'Standard HTTP proxy. Supports username/password authentication.'],
+          [ui('HTTPS'), 'HTTP proxy over TLS. Supports username/password authentication.'],
         ]
       ),
       p(
-        'For HTTP/HTTPS proxies you can set a username and password under ', code('Sign-in'), '. Answering proxy authentication challenges needs an optional permission (', code('webRequest'),
-        ' plus access to all sites); Sockitt asks for it when you set credentials, and only then. If credentials arrive another way (an imported backup), the ', code('Sign-in'), ' section shows a notice with an ', code('Allow sign-in'), ' button, and Settings lists the same request under Needs your OK. Credentials stay on the device where you enter them - they are never synced. SOCKS proxies cannot be authenticated by Chromium; secure them with an IP allow-list or a local tunnel instead.'
+        'For HTTP/HTTPS proxies you can set a username and password under ', ui('Sign-in'), '. Answering proxy authentication challenges needs an optional permission (', code('webRequest'),
+        ' plus access to all sites); Sockitt asks for it when you set credentials, and only then. If credentials arrive another way (an imported backup), the ', ui('Sign-in'), ' section shows a notice with an ', ui('Allow sign-in'), ' button, and Settings lists the same request under Needs your OK. Credentials stay on the device where you enter them - they are never synced. SOCKS proxies cannot be authenticated by Chromium; secure them with an IP allow-list or a local tunnel instead.'
       )
     ),
 
     card(
       'Bypass lists',
-      p('Each proxy server has a bypass list - the ', code('Bypass list'), ' section of its editor - of hosts that always connect directly even when that profile is active (whether chosen directly or reached by a rule). On its map the list is the diamond that drops onto Direct. One entry per line:'),
+      p('Each proxy server has a bypass list - the ', ui('Bypass list'), ' section of its editor - of hosts that always connect directly even when that profile is active (whether chosen directly or reached by a rule). On its map the list is the diamond that drops onto Direct. One entry per line:'),
       table(
         ['Entry', 'Meaning'],
         [
@@ -428,10 +459,10 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       el(
         'ol',
         { class: 'doc-list' },
-        el('li', {}, 'On the ', code('Profiles'), ' tab, open ', code('New'), ' and choose ', code('Rule list'), '.'),
-        el('li', {}, 'Under ', code('Source'), ', set ', code('Format'), ' to ', code('Domain list (one per line)'), '.'),
-        el('li', {}, 'Either paste the list into ', code('List content'), ', or put a ', code('URL'), ' in and press ', code('Update now'), ' to fetch it.'),
-        el('li', {}, 'Under ', code('Routing'), ', choose where entries on the list go (', code('On the list, route via'), ') and where everything else goes (', code('Everything else, via'), ').'),
+        el('li', {}, 'On the ', ui('Profiles'), ' tab, open ', ui('New'), ' and choose ', ui('Rule list'), '.'),
+        el('li', {}, 'Under ', ui('Source'), ', set ', ui('Format'), ' to ', ui('Domain list (one per line)'), '.'),
+        el('li', {}, 'Either paste the list into ', ui('List content'), ', or put a ', ui('URL'), ' in and press ', ui('Update now'), ' to fetch it.'),
+        el('li', {}, 'Under ', ui('Routing'), ', choose where entries on the list go (', ui('On the list, route via'), ') and where everything else goes (', ui('Everything else, via'), ').'),
         el('li', {}, 'Switch to the rule-list profile, or point an Auto switch rule at it.')
       ),
       p('A list looks like this - one entry per line, no punctuation needed for the common case:'),
@@ -447,25 +478,25 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
         ].join('\n')
       ),
       p(
-        'The readout beside the field, under the ', code('List content'), ' title, tells you how it was read - ', code('42 entries parsed'),
-        ', and ', code('3 lines ignored'), ' if any line could not become a rule that can ever match (a space, a path, a port, a CIDR, a non-ASCII character, or an https entry with a path). Ignored lines are never compiled, so on a list with none ignored, every entry is doing something.'
+        'The readout beside the field, under the ', ui('List content'), ' title, tells you how it was read - ', ui('42 entries parsed'),
+        ', and ', ui('3 lines ignored'), ' if any line could not become a rule that can ever match (a space, a path, a port, a CIDR, a non-ASCII character, or an https entry with a path). Ignored lines are never compiled, so on a list with none ignored, every entry is doing something.'
       ),
       p(
         'Each ignored line is then listed under the field by number, with what is wrong with it - click one to select it in the field. A list can only be as good as the part of it that loads, and a count on its own tells you a line was dropped without telling you which.'
       ),
       p(
-        'Set an ', code('Auto-update'), ' interval to refresh from the URL automatically - in hours, up to 720 (30 days), or 0 to disable; new lists start at 24. The first automatic fetch comes about a minute after you first set a URL; after changing it, press Update now, or the new address waits for the next scheduled update. You can also press ',
-        code('Update now'), '. Domain entries compile to a single dictionary lookup, so even very large lists stay fast.'
+        'Set an ', ui('Auto-update'), ' interval to refresh from the URL automatically - in hours, up to 720 (30 days), or 0 to disable; new lists start at 24. The first automatic fetch comes about a minute after you first set a URL; after changing it, press Update now, or the new address waits for the next scheduled update. You can also press ',
+        ui('Update now'), '. Domain entries compile to a single dictionary lookup, so even very large lists stay fast.'
       ),
       el('h4', { class: 'doc-sub', id: 'doc-list-fetch' }, 'How the list is fetched'),
       p(
         'A list is fetched like any other request the browser makes, so it goes wherever the active profile sends its host - not over some separate route. With an Auto switch active, its rules decide; with a proxy active, it goes through that proxy, unless the host is on its bypass list; with Direct, straight out; and only with System does it use your operating system’s proxy settings. The line under the ',
-        code('URL'),
+        ui('URL'),
         ' field says where fetches go right now, and why - for example “Fetches go through Home VPS - rule 3 in Office routing, the active profile”. Automatic updates follow whichever profile is active when they run. While another extension holds the browser’s proxy, fetches use its settings instead, and the line says so.'
       ),
       p(
         'Two things follow from that. A list whose host you can only reach through a proxy needs a route there before its first fetch can succeed: give the active Auto switch a rule for that host, or switch to the proxy while you press ',
-        code('Update now'),
+        ui('Update now'),
         '. And a rule list that is itself active routes its own address by its own entries - an empty one sends the fetch by its default, and a refresh that drops the host changes where the next one goes; the line under the URL says when that is the case.'
       ),
       p(
@@ -474,7 +505,7 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
         ' header (',
         code('raw.githubusercontent.com'),
         ' does) - unless Sockitt already has access to all sites, which proxy sign-in and the Activity monitor ask for. When a fetch fails, the editor says why under ',
-        code('Update now'),
+        ui('Update now'),
         ': the server’s answer (a 404, a 403…), a proxy that could not be reached or wouldn’t open a tunnel, a proxy sign-in Sockitt isn’t allowed to answer, a server that sent the list without allowing extensions to read it, an error page, or no answer at all - Chrome gives up connecting after 30 seconds, and Sockitt stops waiting for a reply after 60. A local address - localhost, 127.x - is always fetched directly: Chrome never sends those through a proxy.'
       )
     ),
@@ -483,31 +514,31 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       'The toolbar popup',
       p(
         'Clicking the Sockitt icon opens the popup: one column, 400 pixels wide and 600 tall. From the top it holds a header, a line about a failing proxy while one is failing, the tab you are on and how it routes, the controls for that site, and the profiles to switch between. The button at the top right, and ',
-        code('Open Sockitt'),
+        ui('Open Sockitt'),
         ' in the footer, open this page.'
       ),
       terms([
         ['This tab', [
-          'The site in the current tab, and a small strip of track showing the route its requests take: in on the trunk, out at the junction that decided - a numbered rule, a pinned override, a bypass diamond - and along the destination’s line to its name. A route with no junction to show, such as a plain proxy’s, is a flat line in the destination’s colour. A sentence under the strip says why: the rule, with its pattern and the profile it belongs to; the override; the default route; or ',
-          code('All traffic'),
+          'The site in the current tab, and a small strip of track showing the route its requests take: in on the trunk, out at the junction that decided - a numbered rule, a pinned override, a rule list, a bypass diamond - and along the destination’s line to its name. A route with no junction to show, such as a plain proxy’s, is a flat line in the destination’s colour. A sentence under the strip says why: the rule, with its pattern and the profile it belongs to; the override; the default route; or ',
+          ui('All traffic'),
           ' and the proxy’s bypass entries. For System, or for a page that is not http(s), the popup says so rather than guessing - Sockitt cannot inspect an OS PAC’s per-site rules.',
         ]],
         ['Exit line', [
-          'With ', code('IP address lookups'), ' on (Settings), a line under the route says where the current tab actually exits: ', code('Exits from'),
+          'With ', ui('IP address lookups'), ' on (Settings), a line under the route says where the current tab actually exits: ', ui('Exits from'),
           ', the address, and how long the lookup took. It asks ', code('ipconfig.is'), ', and is off by default.',
         ]],
         ['Rule for this site', [
           'With an Auto switch profile active: the rule that matches this site, numbered as in its table, with its pattern and its route editable where they stand - or, when no rule matches, a route picker and ',
-          code('Add rule'), ', which adds a ', code('*.host'), ' rule (last, or first: see ', code('Rules added in the popup go last'),
+          ui('Add rule'), ', which adds a ', code('*.host'), ' rule (last, or first: see ', ui('Rules added in the popup go last'),
           '). The ✕ deletes that rule outright; it is the same rule you would find in the profile’s table here, so deleting a broad pattern like ',
           code('*.example.com'), ' stops routing every site it covered, not just this one.',
         ]],
         ['Override', [
-          'With an Auto switch profile active: a temporary route for this site alone. Choose a route and press ', code('Set'),
-          '; it takes priority over every rule until the browser restarts, or until you press ', code('End'),
+          'With an Auto switch profile active: a temporary route for this site alone. Choose a route and press ', ui('Set'),
+          '; it takes priority over every rule until the browser restarts, or until you press ', ui('End'),
           '. Each site keeps its own - setting one leaves the overrides on other sites in place - and the popup shows only the one covering the site you are on; one set on ',
           code('*.example.com'), ' covers its subdomains, so it shows there too. While an override covers the site it is listed first, and the rule under it reads ',
-          code('paused'), '. On the maps it is the pin ahead of rule 1.',
+          ui('paused'), '. On the maps it is the pin ahead of rule 1.',
         ]],
         ['Switching profiles', [
           'The list at the bottom: Direct, System, then every profile, each numbered and shown with its line key and its address or kind, with a tick on the one in use. Click a row, or press its number from 1 to 9, to switch. Once there are a dozen or more profiles a filter field appears above the list; ',
@@ -515,13 +546,13 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
         ]],
         ['When a proxy fails', [
           'A line under the header says how many requests have failed, and names the proxy when Chrome’s report pins the failure to one - otherwise it says a proxy can’t be reached, and the candidates are in its tooltip. Clicking it opens Activity › Proxy errors. When this tab’s route runs through the failing proxy, its strip breaks before the destination, and the override comes preset to another proxy, with ',
-          code('Set & reload'), '. See ', el('em', {}, 'When a proxy fails'), '.',
+          ui('Set & reload'), '. See ', el('em', {}, 'When a proxy fails'), '.',
         ]],
       ]),
       p(
-        'Per-site rules and overrides need an Auto switch profile. With a plain proxy active, ', code('This site'), ' offers ', code('Send this site direct'),
+        'Per-site rules and overrides need an Auto switch profile. With a plain proxy active, ', ui('This site'), ' offers ', ui('Send this site direct'),
         ', which adds the site to that proxy’s bypass list - ✕ takes it out again. With a plain proxy, Direct or System active, the popup says per-site routing needs an auto switch, and its ',
-        code('New auto switch'), ' button opens this page on a new one, ready to fill in.'
+        ui('New auto switch'), ' button opens this page on a new one, ready to fill in.'
       )
     ),
 
@@ -529,31 +560,31 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       'Testing and inspection',
       terms([
         ['Inspector', [
-          'The ', code('Inspector'), ' tab traces any address through your configuration with the same resolver real routing uses. Type a URL, or just a host, and choose where to ',
-          code('Start at'), ' - the active profile, or any other, so you can check one before switching to it. It draws that profile’s track map with the request’s path lit, then writes the route out ',
-          code('Step by step'), ': every profile it passes through and why - the rule that matched, a popup override, the default, an alias, on or off a list - and where it lands: a proxy and its address, Direct, or Direct because a bypass list matched. Popup overrides count only when you start at the active profile, as in real routing. For an https:// address it notes that Chrome hides the path from proxy routing, and shows what was matched instead. Nothing is sent.',
+          'The ', ui('Inspector'), ' tab traces any address through your configuration with the same resolver real routing uses. Type a URL, or just a host, and choose where to ',
+          ui('Start at'), ' - the active profile, or any other, so you can check one before switching to it. It draws that profile’s track map with the request’s path lit, then writes the route out ',
+          ui('Step by step'), ': every profile it passes through and why - the rule that matched, a popup override, the default, an alias, on or off a list - and where it lands: a proxy and its address, Direct, or Direct because a bypass list matched. Popup overrides count only when you start at the active profile, as in real routing. For an https:// address it notes that Chrome hides the path from proxy routing, and shows what was matched instead. Nothing is sent.',
         ]],
         ['Connection test', [
-          'A proxy’s editor has ', code('Test connection'), ' in its ', code('Test'), ' section; the Overview has ', code('Test'),
+          'A proxy’s editor has ', ui('Test connection'), ' in its ', ui('Test'), ' section; the Overview has ', ui('Test'),
           ' at the end of each proxy’s line, and an opened request in Activity offers a test of the proxy it went to. Each briefly routes your browsing through that proxy, fetches ',
           code('ipconfig.is'), ' to capture the exit address, country, and latency, then restores your configuration - sign-in included, so wrong credentials show up here too. One test runs at a time: the browser has a single proxy setting, and a test borrows it for a few seconds. The result appears beside the button and is never saved. It’s an ',
           code('ipconfig.is'), ' lookup, so it needs IP address lookups turned on in Settings (off by default).',
         ]],
         ['Activity › Requests', [
-          'Where the Inspector answers for one URL you type, ', code('Activity › Requests'), ' answers for everything the browser actually asks for: each request as it happens, and the route your rules give it. Useful for the question a single lookup cannot settle - whether a rule is firing on the subresources a page pulls in, not just on its address bar.',
+          'Where the Inspector answers for one URL you type, ', ui('Activity › Requests'), ' answers for everything the browser actually asks for: each request as it happens, and the route your rules give it. Useful for the question a single lookup cannot settle - whether a rule is firing on the subresources a page pulls in, not just on its address bar.',
           el('br'),
           el('br'),
           'Requests are listed newest first, with ', el('b', {}, 'Time'), ', ', el('b', {}, 'Method'), ', ', el('b', {}, 'URL'), ', ', el('b', {}, 'Route'),
-          ' - the destination’s line key and name, and how it got there: ', code('rule 2'), ', ', code('default'), ', ', code('override'), ', ', code('bypass'), ' or ', code('on the list'),
-          ' - ', el('b', {}, 'Result'), ' - the status code, or an icon and a short word such as ', code('Proxy refused'), ' for a failure - and ', el('b', {}, 'Took'),
+          ' - the destination’s line key and name, and how it got there: ', ui('rule 2'), ', ', ui('default'), ', ', ui('override'), ', ', ui('bypass'), ' or ', ui('on the list'),
+          ' - ', el('b', {}, 'Result'), ' - the status code, or an icon and a short word such as ', ui('Proxy refused'), ' for a failure - and ', el('b', {}, 'Took'),
           '. A bar over the table shows the mix of routes across everything recorded, with a key and a count of failures. The filter box searches URL, profile and result, and ',
-          code('Failed only'), ' hides the rest. Click a URL to open its row: a small strip of that one request’s route - broken before the destination when its proxy failed it - a sentence saying which rule sent it where, what came back (the full ',
-          code('net::'), ' code for a failure), the request’s type and declared size, and ', code('Test'), ' for its proxy, ', code('Open in Inspector'), ' and ', code('Copy as text'), '.',
+          ui('Failed only'), ' hides the rest. Click a URL to open its row: a small strip of that one request’s route - broken before the destination when its proxy failed it - a sentence saying which rule sent it where, what came back (the full ',
+          code('net::'), ' code for a failure), the request’s type and declared size, and ', ui('Test'), ' for its proxy, ', ui('Open in Inspector'), ' and ', ui('Copy as text'), '.',
           el('br'),
           el('br'),
-          'It records only while the page is open, and only in that page. Nothing is written to disk, closing the tab discards the log, and leaving the page - even for Proxy errors beside it - stops the recording, so it can never become a browsing history that Sockitt keeps. It holds the newest 500 requests, and ', code('Clear'), ' empties it. ',
-          code('Stop'), ' ends recording on demand, and detaches the listeners rather than quietly ignoring them; that choice is remembered, so a monitor you stopped stays stopped when you come back. It needs permission to observe requests, asked for once with ',
-          code('Turn on the monitor'), '. That request is the same pair the extension uses for proxy authentication, because Chromium ties the two together; the monitor itself only ever observes.',
+          'It records only while the page is open, and only in that page. Nothing is written to disk, closing the tab discards the log, and leaving the page - even for Proxy errors beside it - stops the recording, so it can never become a browsing history that Sockitt keeps. It holds the newest 500 requests, and ', ui('Clear'), ' empties it. ',
+          ui('Stop'), ' ends recording on demand, and detaches the listeners rather than quietly ignoring them; that choice is remembered, so a monitor you stopped stays stopped when you come back. It needs permission to observe requests, asked for once with ',
+          ui('Turn on the monitor'), '. That request is the same pair the extension uses for proxy authentication, because Chromium ties the two together; the monitor itself only ever observes.',
           el('br'),
           el('br'),
           el('b', {}, 'Route'), ' is computed, not observed: Chrome tells an extension that a request happened but never which proxy carried it, so this is the same resolver the Inspector uses, applied to every request. The size in an opened row is the response’s declared ',
@@ -575,14 +606,14 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
           'A line under the header naming the proxy and how many requests have failed. Clicking it opens Activity › Proxy errors.',
         ]],
         ['This page', [
-          'The ', code('Activity'), ' tab carries a red count, and the Overview opens with an alert naming the proxy, with ', code('Test'), ' and ', code('Open errors'), '.',
+          'The ', ui('Activity'), ' tab carries a red count, and the Overview opens with an alert naming the proxy, with ', ui('Test'), ' and ', ui('Open errors'), '.',
         ]],
         ['Activity › Proxy errors', [
           'It names the error, what it means in plain English, and which proxy was carrying traffic at the time - the exact server when the active profile routes everything the same way, or the shortlist it chooses between when it decides per request (Chrome reports that a proxy failed but never says which one, so a shortlist is the honest answer). ',
-          code('Check'), ', with the proxy’s name, opens its editor; ', code('Copy report'),
-          ' puts the whole thing on the clipboard for a bug report - proxy addresses included, credentials never, because the log does not record them - and ', code('Dismiss'),
+          ui('Check'), ', with the proxy’s name, opens its editor; ', ui('Copy report'),
+          ' puts the whole thing on the clipboard for a bug report - proxy addresses included, credentials never, because the log does not record them - and ', ui('Dismiss'),
           ' clears the alert. Below that is the log: newest first, repeats of the same failure collapsed into one line with a count, each marked Failed or Warning. ',
-          code('Clear log'), ' empties it, and clears the alert with it.',
+          ui('Clear log'), ' empties it, and clears the alert with it.',
         ]],
       ]),
       p(
@@ -597,23 +628,23 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       el('h4', { class: 'doc-sub' }, 'Needs your OK'),
       p(
         'A list at the top of Settings, there only while something you switched on cannot work yet: a proxy has a password but Sockitt is not allowed to answer its sign-in; the route badge cannot see your tabs, or see a page start loading; WebRTC protection is on but Chrome has not let Sockitt change the setting, or something else decides it; incognito windows are set to their own profile but Chrome has not let Sockitt into incognito; Sockitt is not pinned to the toolbar; or a new version is downloaded but not running. Each entry says what is wrong and, where one click can fix it, carries the button - ',
-        code('Allow sign-in'), ', ', code('Allow'), ', ', code('Open Sockitt’s details'),
+        ui('Allow sign-in'), ', ', ui('Allow'), ', ', ui('Open Sockitt’s details'),
         '. Pinning and restarting the browser are yours to do, so those two say how instead. The Settings tab counts the entries waiting on a grant from you, and the Overview lists them all under Needs attention.'
       ),
       el('h4', { class: 'doc-sub' }, 'Switching'),
       terms([
         ['Quick switch', ['When on, clicking the toolbar icon cycles through the profiles you tick under it instead of opening the popup (while it’s on, the popup itself is unavailable). Tick at least two entries - with fewer, the cycle falls back to Direct, System, and every profile. The cycle keyboard shortcut works either way.']],
-        ['On browser startup', ['Which profile becomes active when the browser starts. ', code('The last one used'), ' keeps whatever was active before.']],
-        ['Incognito windows use', ['Route incognito windows through their own profile while regular windows keep the active one. Requires ', code('Allow in Incognito'), ' for Sockitt - at ', code('chrome://extensions'), ', open Sockitt’s ', code('Details'), ' and turn it on; the setting says whether it is ', code('In force'), ' or ', code('Waiting for Chrome'), ', and while it waits offers ', code('Open Sockitt’s details'), ' to take you there. It can only open that page: Chrome keeps that switch for you alone, and gives no extension - Sockitt included - any way to grant itself incognito access. Without it (or set to ', code('Same as regular windows'), '), incognito follows the regular profile. Once it is set, those windows say so for themselves: the toolbar icon over an incognito window is that profile’s, and the popup opened there reads out - and switches - the incognito profile rather than the regular one. Overrides set there are the incognito scope’s own and never carry into regular windows; the exit line is the one thing that cannot be measured for that scope, and says so instead of reporting the regular route’s.']],
+        ['On browser startup', ['Which profile becomes active when the browser starts. ', ui('The last one used'), ' keeps whatever was active before.']],
+        ['Incognito windows use', ['Route incognito windows through their own profile while regular windows keep the active one. Requires ', ui('Allow in Incognito'), ' for Sockitt - at ', code('chrome://extensions'), ', open Sockitt’s ', ui('Details'), ' and turn it on; the setting says whether it is ', ui('In force'), ' or ', ui('Waiting for Chrome'), ', and while it waits offers ', ui('Open Sockitt’s details'), ' to take you there. It can only open that page: Chrome keeps that switch for you alone, and gives no extension - Sockitt included - any way to grant itself incognito access. Without it (or set to ', ui('Same as regular windows'), '), incognito follows the regular profile. Once it is set, those windows say so for themselves: the toolbar icon over an incognito window is that profile’s, and the popup opened there reads out - and switches - the incognito profile rather than the regular one. Overrides set there are the incognito scope’s own and never carry into regular windows; the exit line is the one thing that cannot be measured for that scope, and says so instead of reporting the regular route’s.']],
         ['Reload the tab after switching', ['Reload the active tab after you pick a profile (or change this site’s rule or override in the popup), so the page re-fetches through the new route. The reload waits until you close the popup - Chrome dismisses the popup when the page beneath it navigates, so reloading straight away would close it mid-change. Several changes in one visit collapse into a single reload. A page that never loaded is always requested again, setting or no setting: there is nothing on screen to lose, and the request left hanging is the one you just wrote a rule for.']],
       ]),
       el('h4', { class: 'doc-sub' }, 'Behaviour'),
       terms([
-        ['Route badge', ['Shows which profile the current tab routes through as a small badge on the toolbar icon - that profile’s initials in its colour, or ', code('DIR'), ' when the tab goes direct. It appears only where the route depends on the request - an Auto switch or rule-list profile; with a plain proxy or an alias the icon already names the destination, so the badge stays clear. Sockitt reads the tab’s address to work it out locally; nothing is stored or sent. Requires the optional ', code('tabs'), ' and ', code('webNavigation'), ' permissions, which are requested together when you turn it on - Chrome shows them as the single “Read your browsing history” prompt it already showed for ', code('tabs'), ' alone. ', code('webNavigation'), ' is what tells Sockitt a page has started loading, so a site that never answers stops reading out the previous page’s profile. A permission cannot travel inside a config, so importing a backup (or syncing from another browser) with the setting already on asks for it again - until it is granted, Needs your OK lists it with an ', code('Allow'), ' button.']],
+        ['Route badge', ['Shows which profile the current tab routes through as a small badge on the toolbar icon - that profile’s initials in its colour, or ', code('DIR'), ' when the tab goes direct. It appears only where the route depends on the request - an Auto switch or rule-list profile; with a plain proxy or an alias the icon already names the destination, so the badge stays clear. Sockitt reads the tab’s address to work it out locally; nothing is stored or sent. Requires the optional ', code('tabs'), ' and ', code('webNavigation'), ' permissions, which are requested together when you turn it on - Chrome shows them as the single “Read your browsing history” prompt it already showed for ', code('tabs'), ' alone. ', code('webNavigation'), ' is what tells Sockitt a page has started loading, so a site that never answers stops reading out the previous page’s profile. A permission cannot travel inside a config, so importing a backup (or syncing from another browser) with the setting already on asks for it again - until it is granted, Needs your OK lists it with an ', ui('Allow'), ' button.']],
         ['WebRTC protection', [
           'Chrome’s proxy carries ordinary web traffic, but not WebRTC - the part of the browser behind video calls - which finds your public address by asking a server directly, around any proxy. A page you reach through a proxy can use it to learn the address the proxy is hiding, which is what IP-check sites report as a WebRTC leak. With this on, while the active profile can send anything through a proxy, Sockitt sets Chrome’s WebRTC policy so WebRTC sends nothing outside the proxy, and pages see only the proxy’s address. Direct and System leave WebRTC alone, and so does an Auto switch whose rules all go direct. ',
           'The cost: calls in the browser (Meet, Teams, anything else on WebRTC) have no direct route while it is in force, and Chrome’s proxies carry none of their traffic, so they can fail or stutter - switch to Direct for a call if they do. Turning it on asks once for “Change your privacy-related settings”; turning it off puts Chrome’s setting back and keeps the permission, so turning it on again asks nothing. ',
-          'The line under the switch says what Chrome reports: ', code('In force'), ', ', code('Standing by'), ' when nothing is proxied, or ', code('Overruled'), ' when another extension installed after Sockitt holds the same setting - Chrome gives it to the newest, so turning that extension’s WebRTC option off (or the extension) brings Sockitt’s back by itself. With an incognito profile set, incognito windows are protected by their own route. Like the badge’s, the permission cannot travel inside a config, so a backup or another browser with the setting on asks for it again under Needs your OK.',
+          'The line under the switch says what Chrome reports: ', ui('In force'), ', ', ui('Standing by'), ' when nothing is proxied, or ', ui('Overruled'), ' when another extension installed after Sockitt holds the same setting - Chrome gives it to the newest, so turning that extension’s WebRTC option off (or the extension) brings Sockitt’s back by itself. With an incognito profile set, incognito windows are protected by their own route. Like the badge’s, the permission cannot travel inside a config, so a backup or another browser with the setting on asks for it again under Needs your OK.',
         ]],
         ['IP address lookups', ['The master switch for everything that contacts ', code('ipconfig.is'), ', a service the Sockitt developer runs - the popup’s exit line, the exit address on the Overview’s map, and the connection test. Off by default: Sockitt never reaches ', code('ipconfig.is'), ' until you turn it on (which requests access to it), and turning it off stops all three. With it off, the only network requests Sockitt makes on its own are fetches of the rule-list URLs you configure.']],
         ['Rules added in the popup go last', ['Rules added from the popup are appended below existing rules. Turn it off to put them first instead, ahead of every rule you already have.']],
@@ -621,8 +652,8 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       ]),
       el('h4', { class: 'doc-sub' }, 'Appearance'),
       terms([
-        ['Theme', [code('Match the system'), ' follows your operating system’s light or dark setting; ', code('Light'), ' and ', code('Dark'), ' keep this browser on one. It applies to this page and the popup.']],
-        ['This page opens on', ['The ', code('Overview'), ', or ', code('The page I had open last'), '.']],
+        ['Theme', [ui('Match the system'), ' follows your operating system’s light or dark setting; ', ui('Light'), ' and ', ui('Dark'), ' keep this browser on one. It applies to this page and the popup.']],
+        ['This page opens on', ['The ', ui('Overview'), ', or ', ui('The page I had open last'), '.']],
       ]),
       p('Both are kept per device and are never synced.'),
       // The Sync setting links here by id — anchoring on the card would land at
@@ -630,7 +661,7 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
       el('h4', { class: 'doc-sub', id: 'doc-sync' }, 'Sync'),
       terms([
         ['Sync profiles and rules', ['Off - the default - your configuration is stored only in this browser and never leaves the device. On, it mirrors profiles and rules through your browser’s own sync so your other machines pick them up, and the newest change wins. Sockitt runs no server of its own: the data travels through your browser vendor’s sync service, under your own account or chain, and Sockitt only reads and writes the ', code('chrome.storage.sync'), ' area the browser gives it. Proxy credentials are never synced - enter them on each machine. Large pasted rule-list bodies are not synced either, so give the list a URL and each machine refreshes its own copy. The theme and the page this one opens on are per-device preferences and do not travel. If the devices disagree about the config format - one is running a much newer or a much older Sockitt - sync pauses instead of overwriting, and says so on the Settings page.']],
-        ['Setting your browser up to sync', ['Every browser arranges this differently, and Sockitt inherits whatever it decides. Chrome syncs through a Google account: sign in, turn sync on, and keep ', code('Extensions'), ' among the synced types at ', code('chrome://settings/syncSetup'), '. Brave has no account at all - you link each device into a sync chain with a code or QR at ', code('brave://settings/braveSync'), ', then switch ', code('Extensions'), ' on there. In both cases the ', code('Extensions'), ' type is the one that carries this: it covers extension settings, not just which extensions are installed. Sync is per browser, so Chrome reaches your other Chromes and Brave your other Braves, and the two never reach each other even on the same machine. A browser built without a sync service of its own will accept everything Sockitt writes and keep it locally forever - there is no error to report, and nothing on the Settings page will look wrong, so a machine that never receives anything is worth checking here first. Once it is working, Sockitt pulls when the browser starts, when Sockitt updates, and whenever the browser delivers a change from another device; there is no polling, so a change can take as long as your browser’s sync takes to carry it.']],
+        ['Setting your browser up to sync', ['Every browser arranges this differently, and Sockitt inherits whatever it decides. Chrome syncs through a Google account: sign in, turn sync on, and keep ', ui('Extensions'), ' among the synced types at ', code('chrome://settings/syncSetup'), '. Brave has no account at all - you link each device into a sync chain with a code or QR at ', code('brave://settings/braveSync'), ', then switch ', ui('Extensions'), ' on there. In both cases the ', ui('Extensions'), ' type is the one that carries this: it covers extension settings, not just which extensions are installed. Sync is per browser, so Chrome reaches your other Chromes and Brave your other Braves, and the two never reach each other even on the same machine. A browser built without a sync service of its own will accept everything Sockitt writes and keep it locally forever - there is no error to report, and nothing on the Settings page will look wrong, so a machine that never receives anything is worth checking here first. Once it is working, Sockitt pulls when the browser starts, when Sockitt updates, and whenever the browser delivers a change from another device; there is no polling, so a change can take as long as your browser’s sync takes to carry it.']],
         ['Turning it on, and off', ['Turning Sync on joins whatever is already there rather than assuming this machine is right. If a synced configuration exists, this machine adopts it and its own is replaced - the credentials and rule-list bodies held here are kept, since neither ever travels. If nothing is synced, this machine’s configuration becomes the shared one, and every other machine with Sync on will take it, because a configuration you have just been editing carries the newest revision. That second case is the one to watch: set a machine up with Sync off and switch it on afterwards and you can overwrite the others, so switch Sync on first and make your changes after. Turning Sync off deletes the shared copy altogether. Every machine keeps the configuration it already has, and the next change made on a machine that still has Sync on seeds the shared copy again - which is also how you clear a sync that has paused on a version mismatch: switch it off, then on.']],
       ])
     ),
@@ -673,18 +704,18 @@ function buildDocsPanel(onReleases: () => void): HTMLElement {
     card(
       'Troubleshooting',
       terms([
-        ['A red ! on the toolbar icon', ['Either the proxy reported an error, or another extension has taken over the browser’s proxy settings. Hover the icon - the tooltip says which. For a proxy error, ', code('Activity › Proxy errors'), ' has the code, what it means, which proxy was carrying traffic, and the log.']],
-        ['The red mark will not go away', ['It should: 30 seconds with no new failure clears it, and so does applying settings. If it keeps coming back, requests are still failing - open ', code('Activity › Proxy errors'), ' and check the timestamps, which say whether this is one old incident or a live one.']],
+        ['A red ! on the toolbar icon', ['Either the proxy reported an error, or another extension has taken over the browser’s proxy settings. Hover the icon - the tooltip says which. For a proxy error, ', ui('Activity › Proxy errors'), ' has the code, what it means, which proxy was carrying traffic, and the log.']],
+        ['The red mark will not go away', ['It should: 30 seconds with no new failure clears it, and so does applying settings. If it keeps coming back, requests are still failing - open ', ui('Activity › Proxy errors'), ' and check the timestamps, which say whether this is one old incident or a live one.']],
         ['“Another extension is controlling the proxy”', [
           'Only one extension can control Chrome’s proxy settings: the most recently installed one that sets them. The order they set them in makes no difference, so nothing Sockitt does can outrank a newer extension. ',
-          code('Show which extension'),
+          ui('Show which extension'),
           ', on the Overview, opens Chrome’s own proxy setting, which names it and has a Disable button. Turn it off there, or in Extensions, and Sockitt’s routes apply again straight away, with nothing to re-apply; turn it back on and it takes over again. After either extension updates, Chrome may rank them differently from the next browser start.',
         ]],
-        ['Sites fail instead of loading', ['Routes are mandatory, so an unreachable proxy fails closed rather than leaking direct - that error is Sockitt working as intended. ', code('Activity › Proxy errors'), ' names the failure; ', code('Test connection'), ' on the proxy confirms whether it is up, and the ', code('Inspector'), ' confirms the site lands where you expect. ', code('Activity › Requests'), ' shows every request the page makes, with its route and its result.']],
-        ['A site says WebRTC is leaking your address', ['The page sees your proxy, but WebRTC handed it your own address too: Chrome’s proxies do not carry WebRTC. Turn on ', code('WebRTC protection'), ' in Settings, and the next check through the proxy shows no leak. If it still leaks, the line under that switch says why - most often another extension that also changes WebRTC, installed after Sockitt.']],
+        ['Sites fail instead of loading', ['Routes are mandatory, so an unreachable proxy fails closed rather than leaking direct - that error is Sockitt working as intended. ', ui('Activity › Proxy errors'), ' names the failure; ', ui('Test connection'), ' on the proxy confirms whether it is up, and the ', ui('Inspector'), ' confirms the site lands where you expect. ', ui('Activity › Requests'), ' shows every request the page makes, with its route and its result.']],
+        ['A site says WebRTC is leaking your address', ['The page sees your proxy, but WebRTC handed it your own address too: Chrome’s proxies do not carry WebRTC. Turn on ', ui('WebRTC protection'), ' in Settings, and the next check through the proxy shows no leak. If it still leaks, the line under that switch says why - most often another extension that also changes WebRTC, installed after Sockitt.']],
         ['“Exit check failed” in the popup', ['The ', code('ipconfig.is'), ' lookup did not come back: the route is down, ', code('ipconfig.is'), ' is unreachable through it, or the request timed out. Hover the line for the underlying error; a connection test narrows it down.']],
-        ['A rule never matches', ['Check the pattern field for a red outline - an invalid or over-complex pattern is kept but inert, and hovering it shows why; the Overview lists it under Needs attention too. Otherwise check rule order (first match wins) - ', code('Trace a URL'), ' on the Overview names the rule that takes an address - and remember that on https the browser hides the path, so URL-path rules behave as host rules.']],
-        ['A proxy’s sign-in is never answered', ['SOCKS proxies cannot be authenticated at all. For HTTP/HTTPS, look for ', code('Allow sign-in'), ' under Needs your OK on the Settings page, or in the proxy’s ', code('Sign-in'), ' section - without that permission the challenge goes unanswered.']],
+        ['A rule never matches', ['Check the pattern field for a red outline - an invalid or over-complex pattern is kept but inert, and hovering it shows why; the Overview lists it under Needs attention too. Otherwise check rule order (first match wins) - ', ui('Trace a URL'), ' on the Overview names the rule that takes an address - and remember that on https the browser hides the path, so URL-path rules behave as host rules.']],
+        ['A proxy’s sign-in is never answered', ['SOCKS proxies cannot be authenticated at all. For HTTP/HTTPS, look for ', ui('Allow sign-in'), ' under Needs your OK on the Settings page, or in the proxy’s ', ui('Sign-in'), ' section - without that permission the challenge goes unanswered.']],
         ['A new version is downloaded but not running', ['Chrome only swaps an extension for its new version while that extension is idle, and Sockitt wakes for rule-list updates, for proxy errors, and every time the popup opens - so an update can sit downloaded and unapplied for days. When that happens, Needs your OK on the Settings page says so and names both versions, and the Overview lists it under Needs attention; restarting the browser finishes it. Sockitt will not restart itself, because the moment it picked could be the middle of a connection test - and a test holds the live proxy settings and puts them back only when it finishes.']],
       ])
     ),

@@ -11,13 +11,13 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/sockitt-%E2%80%94-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca">
+  <a href="https://chromewebstore.google.com/detail/sockitt-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca">
     <img src="https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white" alt="Install from the Chrome Web Store">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/sockitt-%E2%80%94-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca">Chrome Web Store</a> &nbsp;·&nbsp;
+  <a href="https://chromewebstore.google.com/detail/sockitt-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca">Chrome Web Store</a> &nbsp;·&nbsp;
   <a href="https://github.com/ptmplop/Sockitt/releases/latest">Releases</a> &nbsp;·&nbsp;
   <a href="docs/rules.md">Rules reference</a> &nbsp;·&nbsp;
   <a href="docs/architecture.md">Architecture</a> &nbsp;·&nbsp;
@@ -55,8 +55,9 @@ script.
   map: requests enter on the left, each rule is a numbered junction in the
   order rules are tried, and a request that matches leaves onto its
   destination's line - every profile drawn in its own colour, ending at its
-  name with the tabs on it, a connection test and the measured exit. Paste a
-  URL into **Trace a URL** and the map lights the path that one request would
+  name with the tabs on it, a connection test and the measured exit. The map
+  closes up to fit a narrower window, so those names stay in view. Paste a URL
+  into **Trace a URL** and the map lights the path that one request would
   take. Below it, **Needs attention** lists what is wrong with the
   configuration (patterns that will not compile, rules buried under a
   catch-all, credentials without their permission, stale rule lists, reference
@@ -73,7 +74,7 @@ script.
   window's.
 - **Built-in modes.** *Direct* (no proxy) and *System* (use the OS proxy
   settings).
-- **Auto Switch profiles.** An ordered, first-match-wins rule table. Route by
+- **Auto switch profiles.** An ordered, first-match-wins rule table. Route by
   host wildcard (`*.example.com`), host regex, URL wildcard, URL regex, URL
   keyword, IPv4 CIDR (`10.0.0.0/8`), host-label count, weekday, or time of day.
   Rules can target a proxy, Direct, another switch profile, a rule list, or an
@@ -99,8 +100,8 @@ script.
   in, which is where a rule quietly not firing hides. Open a request to see its
   track and test its proxy. It records only while its page is open and only in
   that page: nothing is written to disk, and closing or leaving the page
-  discards the log and stops the recording. Off until you open it, and it asks
-  for the access it needs then.
+  discards the log and stops the recording. Off until you press **Turn on the
+  monitor** there, which is when it asks for the access it needs.
 - **Connection tests.** One click routes briefly through a proxy, measures the
   exit IP/country/latency (auth included), and restores your configuration. Like
   the exit-IP line, this uses the opt-in IP address lookups (off by default).
@@ -141,7 +142,7 @@ script.
 ## Install
 
 **From the Chrome Web Store (easiest).**
-[Sockitt - Proxy Switcher](https://chromewebstore.google.com/detail/sockitt-%E2%80%94-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca):
+[Sockitt - Proxy Switcher](https://chromewebstore.google.com/detail/sockitt-proxy-switcher/ebfioiljhjgijbmnnpgadkgmokjbjkca):
 one click, and it updates itself. Chrome only swaps a new version in while an
 extension is idle, though, and Sockitt wakes often enough - for rule lists,
 proxy errors, the popup - that a download can sit waiting. When one does, the
@@ -206,14 +207,15 @@ Extra capabilities are strictly opt-in and requested only when you use them:
   `webRequestAuthProvider`, and all-sites access, which Chromium needs to answer
   proxy auth challenges. Sockitt asks when you set credentials.
 - **Activity** requests the same grant for a different purpose:
-  observing requests so it can list them. It asks the first time you open the
-  page, records only in that page, and writes nothing to disk. An install that
-  never opens it never grants it. (It asks for `webRequestAuthProvider` too,
+  observing requests so it can list them. It asks when you turn the monitor on,
+  records only in that page, and writes nothing to disk. An install that never
+  turns it on never grants it. (It asks for `webRequestAuthProvider` too,
   which it never uses - the two are requested as a pair so the worker's proxy
   auth listener keeps working; the provider grants no access on its own.)
-- **IP address lookups** - the popup's exit-IP line and connection tests -
-  request access to `ipconfig.is`, the IP-echo service they query. Off by
-  default; enable them with one setting, which asks for access the first time.
+- **IP address lookups** - the popup's exit line, the exit on the Overview's
+  map, and connection tests - request access to `ipconfig.is`, the IP-echo
+  service they query. Off by default; enable them with one setting, which asks
+  for access the first time.
 - **WebRTC protection** requests `privacy` ("Change your privacy-related
   settings") to set and read Chrome's WebRTC IP handling policy, and nothing
   else. Turning the setting off puts Chrome's own value back; the permission is

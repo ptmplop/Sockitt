@@ -30,6 +30,8 @@ options ┘        (config)                  └─> action icon / badge / title
 | `src/shared/pac.ts` | Generates the PAC script from the profile graph; per-scheme proxy directives |
 | `src/shared/state.ts` | Storage load/save and `sanitizeConfig` (also validates imports and sync); session override rules |
 | `src/shared/rulelist.ts` | AutoProxy/GFWList and domain-list parsing (base64 decode plus a small memo) |
+| `src/shared/listroute.ts` | Where a rule list's own URL is fetched through, and why — the line under the URL field; the same resolver as real routing |
+| `src/shared/listfetch.ts` | Why a rule list could not be fetched, worked out from the status, proxy errors and probes, in words that name the route |
 | `src/shared/sync.ts` | Config mirroring over `chrome.storage.sync`: byte-bounded chunks, rule-list bodies excluded (refetchable), pre-push revision check, last-write-wins by revision |
 | `src/shared/errors.ts` | Proxy failure model: the live alert, the session error log (repeats collapsed), and the plain-English vocabulary both UI surfaces render |
 | `src/shared/avatar.ts` | Initials avatars (DiceBear-initials style, generated locally) |
@@ -37,19 +39,20 @@ options ┘        (config)                  └─> action icon / badge / title
 | `src/shared/tabs.ts` | What "this tab" means while a navigation is in flight: the pending URL over the committed one |
 | `src/shared/badge.ts` | The per-tab route badge as pure functions: what it should read, when it must be cleared, and when the clock next changes the answer |
 | `src/shared/health.ts` | The configuration audit behind the Overview's Needs attention list — pure, so it runs in a Node test; the UI turns each issue into a button |
-| `src/shared/yard.ts` | Lays a profile out as a track map — junctions in first-match order, 45° branches, stacked destination lines — and traces one request across it; pure, so it runs in a Node test |
+| `src/shared/yard.ts` | Lays a profile out as a track map — junctions in first-match order, 45° branches, stacked destination lines — fits it to the width it is given, and traces one request across it; pure, so it runs in a Node test |
 | `src/shared/colour.ts` | A profile colour's line (3:1) and text (4.5:1) variants for each theme, computed in OKLCH |
 | `src/shared/strip.ts` | One request's route drawn small — the popup's answer for the tab in front of you, and an opened Activity row |
-| `src/shared/exitip.ts` | The exit-IP lookup against `ipconfig.is`, which rides the current proxy settings on purpose; used by the popup's exit line and by the background's connection test |
+| `src/shared/mark.ts` | The logo mark, drawn inline so its trim follows the Theme setting (paths generated into `mark-paths.ts` by `npm run icons`) |
+| `src/shared/exitip.ts` | The exit-IP lookup against `ipconfig.is`, which rides the current proxy settings on purpose; used by the popup's exit line, the Overview's map and the background's connection test |
 | `src/shared/webrtc.ts` | WebRTC protection as pure functions: whether a route can reach a proxy, whether a scope wants protecting, and what the Settings row says about what Chrome reports |
 | `src/shared/update.ts` | A version Chrome has downloaded but not swapped in — the record, and the version comparison that lets it expire itself |
 | `src/background.ts` | The applier: proxy settings and WebRTC protection for both scopes, icon and per-window toolbar painting, the per-tab route badge, error badge, quick-switch, alarms, sync, and HTTP(S) proxy auth. Applies are serialised through one chain, so the last to start is the last to finish |
 | `src/popup/` | Switcher UI and live per-site route management |
-| `src/options/` | Profile and rule management UI, settings, and the in-app docs page |
+| `src/options/` | The Overview, the profile and rule editors, Activity, the Inspector, settings, and the in-app docs and release notes |
 
-There is no UI framework. `src/shared/ui.ts` is a small `el()` helper; each page
-re-renders its DOM from state, which at this scale is faster than a framework
-runtime would be.
+There is no UI framework. `src/shared/ui.ts` is a small `el()` helper, plus the
+wording of times and ages that every page shares; each page re-renders its DOM
+from state, which at this scale is faster than a framework runtime would be.
 
 ## How profiles become proxy settings
 
@@ -261,23 +264,29 @@ SOCKS proxies cannot be authenticated by Chromium.
 
 ## Popup ↔ worker channels
 
-The config in `chrome.storage.local` is the only channel that *changes*
-behaviour, but a few request/response pairs need a side channel. Almost all of
-them ride `chrome.storage.session` (keys declared together in `state.ts`, with
-the two failure channels in `errors.ts`), so both ends stay wake-safe: a worker
-that was asleep is started by the write and reads the request from storage
-rather than from a message it missed. The one exception is `sockitt-update`,
-which is `chrome.storage.local` on purpose — the wait it records routinely
-outlives the browser session, and session storage would forget it on every
-restart.
+The config in `chrome.storage.local`, with the session overrides on top of it,
+is all that decides a route, but reports and a few request/response pairs need a
+side channel. Almost all of them ride `chrome.storage.session` (most keys are
+declared together in `state.ts`; failures, sync and WebRTC declare theirs in
+their own modules), so both ends stay wake-safe: a worker that was asleep is
+started by the write and reads the request from storage rather than from a
+message it missed. The one exception is `sockitt-update`, which is
+`chrome.storage.local` on purpose — the wait it records routinely outlives the
+browser session, and session storage would forget it on every restart.
 
 | Key | Direction | Purpose |
 |---|---|---|
 | `sockitt-error` | worker → UI | The live proxy failure ("requests are failing right now"), absent once it clears |
 | `sockitt-error-log` | worker → UI | Failure history for the session, newest first, repeats collapsed |
 | `sockitt-open-page` | popup → options | Where the options page should go — the errors view, or a new auto switch (`openOptionsPage` takes no target, and may focus a page that is already up) |
+| `sockitt-temp` | popup → worker, options | The session overrides, per scope and profile, that the PAC puts above the saved rules |
 | `sockitt-applied` | worker → UI | "Settings applied" tick, so an open popup re-checks its exit IP against the new route |
+| `sockitt-control` | worker → options | Who holds the browser's proxy setting, republished after every apply and every outside change |
+| `sockitt-history` | worker → options | Each activation this browser session, for the Overview's timeline |
+| `sockitt-webrtc` | worker → options | What Chrome reports for the WebRTC policy (see WebRTC protection above) |
+| `sockitt-sync-error` | worker → options | Why sync has paused or failed, for the note in Settings; removed once it works again |
 | `sockitt-test` / `-result` | options ↔ worker | Connection test request and its outcome |
+| `sockitt-testing` | worker (internal) | A connection test's proxy is applied right now, so a worker that dies mid-test restores the real route when it wakes |
 | `sockitt-tab-exit` / `-result` | popup ↔ worker | Probe where the *current tab* exits when it routes differently from `ipconfig.is` |
 | `sockitt-reload` | popup → worker | A this-tab rule/override/bypass change should re-fetch the tab once the new route is applied — carrying a `tabId` and `url` when the page never loaded and the navigation has to be re-issued rather than reloaded |
 | `sockitt-pending-reload` | worker (internal) | A reload (or re-navigation) deferred until the popup closes |
@@ -345,12 +354,13 @@ The whole config is one JSON document under the `sockitt` key in
 `chrome.storage.local`. `sanitizeConfig()` validates every load, and the same
 routine backs the options page's Import feature, so untrusted files cannot
 smuggle malformed state in. Two other keys sit in local storage beside it, and
-deliberately outside it. `sockitt-ui` (which options page to open on) is a
-per-device preference kept out of `Settings` because folding it in would mean
-bumping `CONFIG_VERSION` — an install running an older sanitizer would strip the
-unknown field and push the gutted config back through sync. `sockitt-update` (a
-version Chrome has staged but not applied) is in local rather than session
-storage because the wait it records routinely outlives the browser session.
+deliberately outside it. `sockitt-ui` (the theme, which options page to open on,
+and whether Activity was left recording) holds per-device preferences, kept out
+of `Settings` because folding them in would mean bumping `CONFIG_VERSION` — an
+install running an older sanitizer would strip the unknown field and push the
+gutted config back through sync. `sockitt-update` (a version Chrome has staged
+but not applied) is in local rather than session storage because the wait it
+records routinely outlives the browser session.
 
 The MV3 worker is effectively stateless: any wake-up — `onStartup`,
 `onInstalled`, a storage change, an alarm, a navigation, a tab or window event —

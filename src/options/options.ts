@@ -14,8 +14,8 @@ import {
   setHistory,
   setOverrides,
 } from './dashboard';
-import { COMPACT, FULL, YardLayout, edgeRuleIndex, layoutYard } from '../shared/yard';
-import { yardSvg } from './yardview';
+import { COMPACT, RULE_LABEL, YardLayout, edgeRuleIndex, fitPage, fitYard } from '../shared/yard';
+import { fittedMap, yardSvg } from './yardview';
 import { FetchRoute, listFetchRoute } from '../shared/listroute';
 import { Explanation, ListFetchFailure, RouteName, explainListFailure } from '../shared/listfetch';
 import { docsPanel } from './docs';
@@ -98,7 +98,7 @@ import {
   schemeSupportsAuth,
   uid,
 } from '../shared/types';
-import { el, icon, relativeTime, toast } from '../shared/ui';
+import { agoInWords, clock, el, icon, isBusy, relativeTime, setBusy, stamp, toast } from '../shared/ui';
 import { PendingUpdate, UPDATE_KEY, loadPendingUpdate } from '../shared/update';
 
 const app = document.getElementById('app')!;
@@ -199,7 +199,7 @@ function editorHead(profile: Profile): HTMLElement {
         ? el('span', { class: 'st good' }, 'Active')
         : el('button', { class: 'btn primary', type: 'button', onclick: () => dashboardHost.activate(profile.id) }, 'Switch to it'),
       el('button', { class: 'btn quiet', type: 'button', onclick: () => duplicateProfile(profile) }, 'Duplicate'),
-      el('button', { class: 'btn quiet danger', type: 'button', onclick: () => deleteProfile(profile) }, 'Delete')
+      el('button', { class: 'btn quiet danger flush', type: 'button', onclick: () => deleteProfile(profile) }, 'Delete')
     )
   );
 }
@@ -216,18 +216,6 @@ let errorLog: ProxyErrorEntry[] = [];
 /** Route-inspector state, module-level so it survives re-renders. */
 let inspectUrl = '';
 let inspectStartId = ''; // '' = the active profile
-
-const RULE_TYPES: Record<RuleType, string> = {
-  hostWildcard: 'Host wildcard',
-  hostRegex: 'Host regex',
-  urlWildcard: 'URL wildcard',
-  urlRegex: 'URL regex',
-  ipCidr: 'IP / CIDR',
-  keyword: 'URL keyword',
-  hostLevels: 'Host levels',
-  weekday: 'Weekday',
-  time: 'Time of day',
-};
 
 let savePending = false;
 
@@ -410,7 +398,7 @@ let profileFilter = '';
 let newMenuOpen = false;
 
 const NEW_KINDS: Array<[string, string, (existing: Profile[]) => Profile]> = [
-  ['Proxy server', 'SOCKS5, SOCKS4, HTTP or HTTPS, with a bypass list', newProxyProfile],
+  ['Proxy server', 'SOCKS5, SOCKS4, HTTP or HTTPS', newProxyProfile],
   ['Auto switch', 'Rules that send each site its own way', newSwitchProfile],
   ['Rule list', 'A subscribed list, such as AutoProxy or GFWList', newRuleListProfile],
   ['Alias', 'One name for a route you retarget often', newVirtualProfile],
@@ -635,54 +623,50 @@ function startList(): HTMLElement {
     el(
       'ol',
       {},
-      item('1', 'Add a proxy server', 'SOCKS5, SOCKS4, HTTP or HTTPS. It gets its own line on the map, and the toolbar switches to it in one click.',
+      item('1', 'A proxy server', 'SOCKS5, SOCKS4, HTTP or HTTPS. It gets its own line on the map, and the toolbar switches to it in one click.',
         el('button', { class: 'btn primary', type: 'button', onclick: () => addProfile(newProxyProfile) }, 'Add a proxy server')),
-      item('2', 'Start an auto switch', 'Send some sites through a proxy and everything else direct, by host, keyword, IP range or time of day.',
+      item('2', 'An auto switch', 'Send some sites through a proxy and everything else direct, by host, keyword, IP range or time of day.',
         el('button', { class: 'btn', type: 'button', onclick: () => addProfile(newSwitchProfile) }, 'Start an auto switch')),
-      item('3', 'Bring your setup across', 'Import a backup from another Sockitt, or turn Sync on and your profiles arrive from your other browsers.',
+      item('3', 'A setup you already have', 'Import a backup from another Sockitt, or turn Sync on and your profiles arrive from your other browsers.',
         el('button', { class: 'btn', type: 'button', onclick: importConfig }, 'Import…'),
-        el('button', { class: 'btn quiet', type: 'button', onclick: () => goTo(SETTINGS_ID) }, 'Sync settings'))
+        el('button', { class: 'btn quiet flush', type: 'button', onclick: () => goTo(SETTINGS_ID) }, 'Sync settings'))
     )
   );
 }
 
 /** A one-line map: everything to the active built-in, nothing deciding. */
-function builtinMap(id: string, compact: boolean): HTMLElement {
-  const layout = layoutYard(config, id, compact ? COMPACT : FULL);
+function builtinMap(id: string): HTMLElement {
   const names = new Map([[id, { name: id === SYSTEM ? 'System' : 'Direct', sub: id === SYSTEM ? 'your OS settings' : 'no proxy' }]]);
-  return el(
-    'figure',
-    { class: compact ? 'ed-map' : 'yard-wrap' },
-    yardSvg({
-      layout,
-      names: compact ? names : undefined,
-      origin: compact ? undefined : { title: 'All requests', sub: 'from every tab' },
-      ariaLabel: `All requests go to ${id === SYSTEM ? 'System, your operating system’s settings' : 'Direct, with no proxy'}.`,
-    })
-  );
+  const holder = el('figure', { class: 'ed-map' });
+  const ariaLabel = `All requests go to ${id === SYSTEM ? 'System, your operating system’s settings' : 'Direct, with no proxy'}.`;
+  fittedMap(holder, 'compact', (page) => fitYard(config, id, COMPACT, page), (layout) => yardSvg({ layout, names, ariaLabel }))();
+  return holder;
 }
 
 function firstRunPane(): HTMLElement {
   const id = config.activeId === DIRECT ? DIRECT : SYSTEM;
-  const layout = layoutYard(config, id, FULL);
-  const terminus = paintRoute(
-    el(
-      'li',
-      { class: 'term' },
-      el('span', { class: `term-stop${id === SYSTEM ? ' dashed' : ''}` }),
+  const map = el('div', { class: 'yard-wrap' });
+  fittedMap(map, 'full', (page) => fitPage(config, id, page), (layout) => {
+    const terminus = paintRoute(
       el(
-        'div',
-        { class: 'term-body' },
+        'li',
+        { class: 'term' },
+        el('span', { class: `term-stop${id === SYSTEM ? ' dashed' : ''}` }),
         el('p', { class: 'term-name' }, id === SYSTEM ? 'System' : 'Direct', el('span', { class: 'meta' }, id === SYSTEM ? 'your OS settings' : 'no proxy')),
         el('p', { class: 'term-sub' }, id === SYSTEM ? 'Whatever the OS says - often no proxy at all' : 'Your own connection')
       ),
-      el('span')
-    ),
-    BUILTIN_FILL
-  );
-  terminus.style.top = `${layout.trunkY}px`;
-  const ends = el('ol', { class: 'termini', ariaLabel: 'Where the line ends' }, terminus);
-  ends.style.height = `${layout.height}px`;
+      BUILTIN_FILL
+    );
+    terminus.style.top = `${layout.trunkY}px`;
+    const ends = el('ol', { class: 'termini', ariaLabel: 'Where the line ends' }, terminus);
+    ends.style.height = `${layout.height}px`;
+    return el(
+      'div',
+      { class: 'yard' },
+      yardSvg({ layout, origin: { title: 'All requests', sub: 'from every tab' }, ariaLabel: `All requests go to ${id === SYSTEM ? 'System' : 'Direct'}.` }),
+      ends
+    );
+  })();
   return el(
     'div',
     { class: 'pane ov first' },
@@ -693,20 +677,7 @@ function firstRunPane(): HTMLElement {
       el('h1', { class: 't-display' }, id === SYSTEM ? 'System' : 'Direct'),
       el('p', { class: 'ov-sub' }, id === SYSTEM ? 'Your operating system’s proxy settings decide. Sockitt isn’t routing anything yet.' : 'Every request goes straight out. Sockitt isn’t routing anything yet.')
     ),
-    el(
-      'div',
-      { class: 'band' },
-      el(
-        'div',
-        { class: 'yard-wrap' },
-        el(
-          'div',
-          { class: 'yard' },
-          yardSvg({ layout, origin: { title: 'All requests', sub: 'from every tab' }, ariaLabel: `All requests go to ${id === SYSTEM ? 'System' : 'Direct'}.` }),
-          ends
-        )
-      )
-    ),
+    el('div', { class: 'band' }, map),
     startList()
   );
 }
@@ -736,7 +707,7 @@ function builtinPane(id: string): HTMLElement {
           : el('button', { class: 'btn primary', type: 'button', onclick: () => dashboardHost.activate(id) }, `Switch to ${system ? 'System' : 'Direct'}`)
       )
     ),
-    builtinMap(id, true),
+    builtinMap(id),
     el(
       'p',
       { class: 'ed-note' },
@@ -1308,17 +1279,6 @@ function paintAsks(): void {
   slot.replaceChildren(...asksSections(permAsks()));
 }
 
-/** "yesterday", "3 days ago" — relativeTime's abbreviations read badly in a sentence. */
-function agoInWords(at: number, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((now - at) / 60_000));
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
-  const days = Math.round(hours / 24);
-  return days === 1 ? 'yesterday' : `${days} days ago`;
-}
-
 /**
  * Bring every place an ask is shown up to date, in place: permission state can
  * change while the user is mid-typing in an editor (the prompt is triggered
@@ -1352,8 +1312,14 @@ function mapNames(layout: YardLayout): Map<string, { name: string; sub?: string 
 }
 
 /** The map at the top of an editor: how this profile routes, compact. */
-function editorMapSvg(profile: Profile, hilite: string | null = null): SVGSVGElement {
-  const layout = layoutYard(config, profile.id, COMPACT);
+function editorMap(profile: Profile, hilite: () => string | null = () => null): { node: HTMLElement; repaint: () => void } {
+  const node = el('figure', { class: 'ed-map' });
+  const repaint = fittedMap(node, 'compact', (page) => fitYard(config, profile.id, COMPACT, page), (layout) => editorMapSvg(profile, layout, hilite()));
+  repaint();
+  return { node, repaint };
+}
+
+function editorMapSvg(profile: Profile, layout: YardLayout, hilite: string | null): SVGSVGElement {
   const parts = layout.junctions.map((j) =>
     j.key === 'bypass'
       ? `its bypass list (${j.fullText}) goes direct`
@@ -1392,8 +1358,7 @@ function viaSelect(ownerId: string, value: string, onChange: (v: string) => void
 /* ---------- proxy editor ---------- */
 
 function proxyEditor(profile: ProxyProfile): HTMLElement {
-  const mapHolder = el('figure', { class: 'ed-map' }, editorMapSvg(profile));
-  const repaintMap = (): void => mapHolder.replaceChildren(editorMapSvg(profile));
+  const { node: mapHolder, repaint: repaintMap } = editorMap(profile);
 
   const seg = el(
     'div',
@@ -1487,7 +1452,7 @@ function proxyEditor(profile: ProxyProfile): HTMLElement {
    */
   const invalidateTest = (): void => {
     if (!testResult.textContent) return;
-    if ((testBtn as HTMLButtonElement).disabled) testResult.dataset.stale = '1';
+    if (isBusy(testBtn)) testResult.dataset.stale = '1';
     testResult.replaceChildren();
     testResult.removeAttribute('title');
     testResult.classList.remove('ok', 'bad');
@@ -1558,6 +1523,7 @@ function proxyEditor(profile: ProxyProfile): HTMLElement {
  * verdict into every result node for that profile and gives the button back.
  */
 async function startProxyTest(profile: ProxyProfile, button: HTMLButtonElement, out: HTMLElement): Promise<void> {
+  if (isBusy(button)) return;
   out.classList.remove('ok', 'bad');
   if (!config.settings.exitIpCheck) {
     out.textContent = 'Turn on IP address lookups in Settings to test.';
@@ -1573,7 +1539,7 @@ async function startProxyTest(profile: ProxyProfile, button: HTMLButtonElement, 
     out.textContent = 'Credentials are set but sign-in is not allowed yet - allow it under Sign-in first.';
     return;
   }
-  button.disabled = true;
+  setBusy(button, true);
   out.textContent = 'Testing - briefly routing through this proxy…';
   out.removeAttribute('title');
   delete out.dataset.stale;
@@ -1645,9 +1611,7 @@ function authSection(profile: ProxyProfile, invalidateTest: () => void): HTMLEle
 function switchEditor(profile: SwitchProfile): HTMLElement {
   /** The rule whose row is pointed at — its junction is drawn heavier. */
   let hilite: string | null = null;
-  const mapHolder = el('figure', { class: 'ed-map' });
-  const repaintMap = (): void => mapHolder.replaceChildren(editorMapSvg(profile, hilite));
-  repaintMap();
+  const { node: mapHolder, repaint: repaintMap } = editorMap(profile, () => hilite);
 
   const rulesBox = el('div', { class: 'rules' });
   // Below 720px the table scrolls sideways, and Chrome leaves a field reached by
@@ -1661,7 +1625,7 @@ function switchEditor(profile: SwitchProfile): HTMLElement {
 
   const ruleRow = (rule: SwitchProfile['rules'][number], index: number): HTMLElement => {
     const typeSel = el('select', { class: 'input' }) as HTMLSelectElement;
-    for (const [value, label] of Object.entries(RULE_TYPES)) typeSel.append(el('option', { value }, label));
+    for (const [value, label] of Object.entries(RULE_LABEL)) typeSel.append(el('option', { value }, label));
     typeSel.value = rule.type;
     typeSel.setAttribute('aria-label', `Condition, rule ${index + 1}`);
 
@@ -2127,8 +2091,10 @@ async function fetchListBody(
  */
 async function refetchRuleList(profileId: string): Promise<void> {
   const repaint = (): void => {
-    if (selectedId === DASH_ID && dashboardMounted()) repaintDashboard();
-    else render();
+    if (selectedId === DASH_ID && dashboardMounted()) return repaintDashboard();
+    const held = document.activeElement?.classList.contains('update-now');
+    render();
+    if (held) document.querySelector<HTMLElement>('.update-now')?.focus({ preventScroll: true });
   };
   const before = config.profiles.find((p) => p.id === profileId);
   if (!before || before.kind !== 'rulelist') {
@@ -2245,7 +2211,7 @@ function ruleListEditor(profile: RuleListProfile): HTMLElement {
         // would announce a failure again each time.
         { role: 'status' },
         el('span', { class: `st ${last.ok ? 'good' : 'bad'}` }, last.ok ? 'Updated' : 'Update failed'),
-        ` ${relativeTime(last.at)}. ${last.text}`
+        ` ${agoInWords(last.at)}. ${last.text}`
       )
     );
   }
@@ -2397,6 +2363,8 @@ function ruleListEditor(profile: RuleListProfile): HTMLElement {
     );
     const hidden = parsed.ignored - parsed.rejected.length;
     if (hidden > 0) rows.push(el('p', { class: 'note' }, `…and ${hidden} more not listed.`));
+    // The numbers' column is as wide as the longest of them.
+    rejects.style.setProperty('--digits', String(Math.max(1, ...parsed.rejected.map((r) => String(r.line).length))));
     rejects.replaceChildren(...rows);
   };
 
@@ -2406,7 +2374,7 @@ function ruleListEditor(profile: RuleListProfile): HTMLElement {
       `${parsed.count} entr${parsed.count === 1 ? 'y' : 'ies'} parsed` +
       // Silence about unreadable lines is what let a half-dead list look loaded.
       (parsed.ignored ? ` · ${parsed.ignored} line${parsed.ignored === 1 ? '' : 's'} ignored` : '') +
-      (profile.lastUpdated ? ` · updated ${new Date(profile.lastUpdated).toLocaleString()}` : '');
+      (profile.lastUpdated ? ` · updated ${stamp(profile.lastUpdated)}` : '');
     formatWarn.hidden = !looksLikeSwitchyOmega(profile.text);
     refreshRejects(parsed);
   };
@@ -2442,8 +2410,9 @@ function ruleListEditor(profile: RuleListProfile): HTMLElement {
   const updateNow = el(
     'button',
     {
-      class: 'btn',
+      class: 'btn update-now',
       onclick: () => {
+        if (isBusy(updateNow)) return;
         // Deliberately not disabled when there is no URL: a disabled button
         // takes no focus, so the reason would only ever reach a mouse. The URL
         // field is a few rows up, so answer the click by pointing at it. No
@@ -2454,17 +2423,16 @@ function ruleListEditor(profile: RuleListProfile): HTMLElement {
           return;
         }
         updateNow.textContent = 'Updating…';
-        (updateNow as HTMLButtonElement).disabled = true;
+        setBusy(updateNow, true);
         // refetchRuleList repaints when it settles, which rebuilds this button
-        // in either outcome — there is nothing to restore by hand.
+        // in either outcome — there is nothing to restore by hand but its focus.
         void refetchRuleList(profile.id);
       },
     },
     'Update now'
   );
 
-  const mapHolder = el('figure', { class: 'ed-map' }, editorMapSvg(profile));
-  const repaintMap = (): void => mapHolder.replaceChildren(editorMapSvg(profile));
+  const { node: mapHolder, repaint: repaintMap } = editorMap(profile);
 
   paintFetchRoute();
   refreshListRoute = () => {
@@ -2525,7 +2493,7 @@ function ruleListEditor(profile: RuleListProfile): HTMLElement {
 /* ---------- virtual (alias) editor ---------- */
 
 function virtualEditor(profile: VirtualProfile): HTMLElement {
-  const mapHolder = el('figure', { class: 'ed-map' }, editorMapSvg(profile));
+  const { node: mapHolder, repaint: repaintMap } = editorMap(profile);
   // Who leans on this alias: retargeting it moves every one of them at once,
   // which is the reason to have one — so say who that is.
   const users = config.profiles.filter(
@@ -2546,7 +2514,7 @@ function virtualEditor(profile: VirtualProfile): HTMLElement {
         viaSelect(profile.id, profile.targetId, (v) => {
           profile.targetId = v;
           scheduleSave();
-          mapHolder.replaceChildren(editorMapSvg(profile));
+          repaintMap();
         })
       ),
       el(
@@ -3060,7 +3028,7 @@ function inspectStep(e: TraceEdge): Array<Node | string> {
   switch (e.kind) {
     case 'rule': {
       const n = edgeRuleIndex(config, e);
-      return [`Rule ${n >= 0 ? n + 1 : ''} matches, `, el('span', { class: 'mono' }, e.pattern ?? ''), e.ruleType ? ` (${RULE_TYPES[e.ruleType].toLowerCase()})` : '', ', and sends it to'];
+      return [`Rule ${n >= 0 ? n + 1 : ''} matches, `, el('span', { class: 'mono' }, e.pattern ?? ''), e.ruleType ? ` (${RULE_LABEL[e.ruleType].replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())})` : '', ', and sends it to'];
     }
     case 'temp-rule':
       return ['An override set from the popup matches, ', el('span', { class: 'mono' }, e.pattern ?? ''), ', ahead of every rule, and sends it to'];
@@ -3268,7 +3236,7 @@ function errorStatus(): HTMLElement {
           ? el('button', { class: 'btn primary', type: 'button', dataset: { errAction: 'test' }, onclick: () => goTo(via.id) }, `Check ${via.name}`)
           : null,
         el('button', { class: 'btn', type: 'button', dataset: { errAction: 'copy' }, onclick: () => void copyErrorReport() }, 'Copy report'),
-        el('button', { class: 'btn quiet', type: 'button', dataset: { errAction: 'dismiss' }, onclick: () => void clearProxyAlert() }, 'Dismiss')
+        el('button', { class: 'btn quiet flush', type: 'button', dataset: { errAction: 'dismiss' }, onclick: () => void clearProxyAlert() }, 'Dismiss')
       )
     );
   }
@@ -3294,9 +3262,9 @@ function errorRow(entry: ProxyErrorEntry): HTMLElement {
     { class: 'elog-row' },
     el(
       'span',
-      { class: 'elog-when mono', title: new Date(entry.at).toLocaleString() },
-      new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
-      entry.count > 1 ? el('span', { class: 'elog-n', title: `Last repeat ${new Date(entry.lastAt).toLocaleTimeString()}` }, `×${entry.count}`) : null
+      { class: 'elog-when mono', title: stamp(entry.at, true) },
+      clock(entry.at, true),
+      entry.count > 1 ? el('span', { class: 'elog-n', title: `Last repeat ${clock(entry.lastAt, true)}` }, `×${entry.count}`) : null
     ),
     el(
       'div',
@@ -3345,7 +3313,7 @@ function errorsPanel(): HTMLElement {
           ? el(
               'button',
               {
-                class: 'btn quiet danger',
+                class: 'btn quiet danger flush',
                 type: 'button',
                 dataset: { errAction: 'clear' },
                 onclick: () => {
@@ -3789,7 +3757,7 @@ function watchProxyTests(): void {
     // would wrongly reactivate a still-running test.
     const sel = `[data-profile="${CSS.escape(r.profileId)}"]`;
     const btn = document.querySelector<HTMLButtonElement>(`.test-btn${sel}`);
-    if (btn) btn.disabled = false;
+    if (btn) setBusy(btn, false);
     const span = document.querySelector<HTMLElement>(`.test-result${sel}`);
     if (!span) return;
     if (span.dataset.stale) {
@@ -3804,7 +3772,9 @@ function watchProxyTests(): void {
       const src = flagSrc(r.iso);
       // Build DOM (not textContent) so the flag SVG sits inline with the text.
       span.replaceChildren(
-        document.createTextNode(`Connection successful · ${r.ip ?? '?'} `),
+        document.createTextNode('Connection successful · '),
+        el('span', { class: 'mono' }, r.ip ?? '?'),
+        document.createTextNode(' '),
         ...(src ? [el('img', { class: 'test-flag', src, alt: '', width: 16, height: 12 }), document.createTextNode(' ')] : []),
         document.createTextNode(`· ${r.ms} ms`)
       );
@@ -3834,7 +3804,14 @@ function landingPage(prefs: UiPrefs): string | null {
   return DASH_ID;
 }
 
-void Promise.all([loadConfig(), loadUiPrefs()]).then(([c, prefs]) => {
+/**
+ * The maps measure the text they hold, so the two faces it is set in come before
+ * the first of them is drawn. Both are in the package and preloaded: this waits
+ * a few milliseconds, in which the text would have been invisible anyway.
+ */
+const faces = Promise.all(['600 14px Archivo', '12px "IBM Plex Mono"'].map((f) => document.fonts.load(f))).catch(() => []);
+
+void Promise.all([loadConfig(), loadUiPrefs(), faces]).then(([c, prefs]) => {
   config = c;
   uiPrefs = prefs;
   applyTheme(uiPrefs.theme);

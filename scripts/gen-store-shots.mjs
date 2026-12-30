@@ -1,19 +1,19 @@
 /**
- * Regenerate the Chrome Web Store listing screenshots in img/store/.
+ * Regenerate the screenshots in img/store/: the Chrome Web Store listing's, four
+ * of which the README shows too.
  *
- * Same principle as the README shots, and for the same reason: these were
- * hand-composited once and immediately started drifting from the product. Each
- * scene is a 1280×800 canvas — the size the store requires — holding a headline
- * and the REAL built UI in an iframe, behind the same `chrome.*` shim the README
- * shots use. Re-running after a UI change reflects it; nothing here can show a
- * layout the code no longer produces.
+ * They were hand-composited once and immediately started drifting from the
+ * product. Each scene is a 1280×800 canvas — the size the store requires —
+ * holding a headline and the REAL built UI in an iframe, behind a small
+ * `chrome.*` shim. Re-running after a UI change reflects it; nothing here can
+ * show a layout the code no longer produces.
  *
- *   npm run store-shots
+ *   npm run shots
  *
  * Override the browser with CHROME=/path/to/chrome.
  *
  * The output is 1280×800 at 1x on purpose: the store rejects other sizes, so
- * this cannot be a retina capture like the README pair.
+ * this cannot be a retina capture.
  */
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -183,9 +183,9 @@ const OVERVIEW = {
     'sockitt-applied': { activeId: P.office, at: NOW - 4 * MINUTE },
     'sockitt-control': { level: 'controlled_by_this_extension', at: NOW - 4 * MINUTE },
   },
-  // Home VPS's own address, so the exit reading agrees with the profile the
-  // rest of the listing shows.
-  exitIp: { ip: '198.51.100.24', country_name: 'Netherlands', country_code: 'NL' },
+  // No rule takes the lookup's own host, so the reading lands on the Direct line:
+  // the address of the user's own connection, which must not be Home VPS's.
+  exitIp: { ip: '203.0.113.42', country_name: 'Netherlands', country_code: 'NL' },
   // A believable spread across the three routes the rule table produces:
   // github/slack → Work SOCKS5, the "internal" keyword → Home VPS, the rest direct.
   tabs: [
@@ -462,7 +462,6 @@ function framePage(scene) {
   /* The listing sits on the map's own band tint: the product's one tinted
      surface, so the window inside reads as the white sheet it is. */
   body { background: var(--yard); }
-  body::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--rule); }
   .head { position: absolute; left: 48px; top: 30px; right: 48px; }
   .wordmark { display: flex; align-items: center; gap: 9px; }
   .wordmark img { width: 24px; height: 24px; }

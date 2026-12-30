@@ -1,6 +1,6 @@
 import { DIRECT, SYSTEM, Config, SwitchRule, profileById } from '../shared/types';
 import { TraceEdge, pacRequestUrl, resolveRoute } from '../shared/match';
-import { el, icon, toast } from '../shared/ui';
+import { clock, el, icon, toast } from '../shared/ui';
 import { loadTempRules } from '../shared/state';
 import { BUILTIN_FILL, paintRoute } from '../shared/colour';
 import { StripModel, routeStrip } from '../shared/strip';
@@ -366,7 +366,7 @@ export function networkPanel(host: NetworkHost): HTMLElement {
   /** The route a request took: its destination's line key, its name, and how. */
   const routeCell = (r: Row): HTMLElement => {
     const config = host.config();
-    if (!r.targetId) return el('span', { class: 'meta' }, '-');
+    if (!r.targetId) return el('span', { class: 'meta' }, 'Unknown');
     const target = r.targetId !== DIRECT && r.targetId !== SYSTEM ? profileById(config, r.targetId) : null;
     const key = paintRoute(el('span', { class: `key${r.targetId === SYSTEM ? ' system' : ''}` }), colourOf(config, r.targetId));
     const inner: Array<Node | string> = [key, el('span', { class: 'rv-n' }, nameFor(config, r.targetId))];
@@ -377,9 +377,10 @@ export function networkPanel(host: NetworkHost): HTMLElement {
   };
 
   const resultCell = (r: Row): HTMLElement => {
-    if (r.status === 'pending') return el('span', { class: 'meta' }, '···');
+    if (r.status === 'pending') return el('span', { class: 'meta' }, 'Waiting…');
     if (r.status === 'error') return el('span', { class: 'st bad', title: r.error ?? '' }, shortError(r.error));
-    return el('span', { class: 'mono dim' }, `${r.statusCode ?? ''}${r.fromCache ? ' · cache' : ''}`);
+    const refused = (r.statusCode ?? 0) >= 400;
+    return el('span', { class: `mono code${refused ? ' refused' : ''}` }, `${r.statusCode ?? ''}${r.fromCache ? ' · cache' : ''}`);
   };
 
   /** The opened request: its track, what decided it, what came back, and what to do next. */
@@ -455,7 +456,10 @@ export function networkPanel(host: NetworkHost): HTMLElement {
     } else {
       facts.push('Still waiting for an answer.');
     }
-    facts.push(` ${r.method} · ${r.type.replace(/_/g, ' ')}${r.bytes !== undefined ? ` · ${humanBytes(r.bytes)}` : ''}`);
+    facts.push(
+      ' ',
+      el('span', { class: 'nowrap' }, `${r.method} · ${r.type.replace(/_/g, ' ')}${r.bytes !== undefined ? ` · ${humanBytes(r.bytes)}` : ''}`)
+    );
 
     const acts: HTMLElement[] = [];
     let testOut: HTMLElement | null = null;
@@ -505,14 +509,13 @@ export function networkPanel(host: NetworkHost): HTMLElement {
 
   const rowNode = (r: Row): HTMLElement => {
     const open = openId === r.id;
-    const time = new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     return el(
       'tbody',
       { class: `nt-r ${r.status}${open ? ' is-open' : ''}` },
       el(
         'tr',
         {},
-        el('td', { class: 'c-time mono' }, time),
+        el('td', { class: 'c-time mono' }, clock(r.at, true)),
         el('td', { class: 'c-m mono' }, r.method),
         el(
           'td',
@@ -620,7 +623,7 @@ export function networkPanel(host: NetworkHost): HTMLElement {
     host.setCount(rows.length);
     recordBtn.replaceChildren(icon(recording ? 'pause' : 'record', 'sm'), recording ? 'Stop' : 'Record');
     since.textContent = recording && recordingSince
-      ? `Recording since ${new Date(recordingSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`
+      ? `Recording since ${clock(recordingSince)}`
       : granted
         ? 'Stopped'
         : '';
@@ -842,7 +845,7 @@ export function networkPanel(host: NetworkHost): HTMLElement {
     el(
       'button',
       {
-        class: 'btn quiet',
+        class: 'btn quiet flush',
         type: 'button',
         onclick: () => {
           rows.length = 0;
